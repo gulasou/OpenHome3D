@@ -15,6 +15,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { CODEX_MODEL, CODEX_REASONING_EFFORT, MIN_CODEX_VERSION, supportsCodexModel } from './ai-config.mjs'
+import { codexCommand } from './codex-command.mjs'
 
 const JSON_MODE = process.argv.includes('--json')
 
@@ -29,9 +30,14 @@ function check(id, ok, detail, hint) {
   if (!ok && verdict === 'ready') verdict = 'action_required'
 }
 
-function run(cmd, args, timeoutMs = 5000) {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: timeoutMs })
-  return { code: r.status, stdout: (r.stdout || '').trim(), stderr: (r.stderr || '').trim(), error: r.error }
+function run(args, timeoutMs = 5000) {
+  try {
+    const command = codexCommand(CODEX_BIN)
+    const r = spawnSync(command.file, [...command.args, ...args], { encoding: 'utf8', timeout: timeoutMs, windowsHide: true })
+    return { code: r.status, stdout: (r.stdout || '').trim(), stderr: (r.stderr || '').trim(), error: r.error }
+  } catch (error) {
+    return { code: -1, stdout: '', stderr: error.message, error }
+  }
 }
 
 // 1. Match package engines: ^20.19.0 || >=22.12.0.
@@ -40,7 +46,7 @@ const nodeSupported = nodeMajor === 20 && nodeMinor >= 19 || nodeMajor === 22 &&
 check('node', nodeSupported, `node ${process.versions.node}`, `Install Node.js ${pkg.engines.node} (https://nodejs.org)`)
 
 // 2. codex CLI resolvable + version
-const ver = run(CODEX_BIN, ['--version'])
+const ver = run(['--version'])
 if (ver.error?.code === 'ENOENT') {
   verdict = 'blocked'
   checks.push({
@@ -63,7 +69,7 @@ if (ver.error?.code === 'ENOENT') {
 
 // 3. codex login status (the AI endpoints spawn codex exec as a child process)
 if (checks.find((c) => c.id === 'codex-cli')?.ok) {
-  const login = run(CODEX_BIN, ['login', 'status'])
+  const login = run(['login', 'status'])
   check(
     'codex-login',
     !login.error && login.code === 0,

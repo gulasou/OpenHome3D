@@ -131,6 +131,8 @@ npm run doctor
 
 `npm run doctor` checks Node compatibility, the Codex CLI version, and `codex login status`; it never reads credential files. GPT-6 Astra requires CLI **0.153.1 or newer** ([official changelog](https://learn.chatgpt.com/docs/changelog)); upgrade older versions with `npm i -g @openai/codex@latest`. Status and request preflight reject incompatible versions before starting a task. If Codex is unavailable, the browser designer still works.
 
+On Windows, npm's `codex.cmd` / `codex.ps1` launchers are resolved to the installed Codex JavaScript entry point and run with Node. `HOME3D_CODEX_BIN` also accepts a native `codex.exe` or that JavaScript entry point. Restart the dev server after changing this environment variable.
+
 ## A five-minute first project
 
 1. Choose **Home** and start with Studio, 1BR, or 2BR — or import a floor-plan image when running locally with Codex.
@@ -352,6 +354,8 @@ npm run doctor
 两个 AI 流程统一使用 **GPT-6 Astra**（`gpt-6-astra`），识别为 `medium`、效果图编排为 `high`，配置集中在 `scripts/ai-config.mjs`。GPT-6 Astra 负责识别与编排，效果图仍由其调用 `image_gen` 工具生成；不把编排模型与图像工具的模型版本混称。
 
 最低需要 Codex CLI **0.153.1**。旧版使用 `npm i -g @openai/codex@latest` 升级，再运行 `codex --version` 和 `npm run doctor`；版本不兼容时状态检查和任务预检会提示升级。新版分页 rollout 的图片结果格式已兼容，且只读取/清理本次任务产物。Codex 暂不可用时只影响 AI 功能，不影响普通 3D 编辑。
+
+Windows 下会将 npm 安装的 `codex.cmd` / `codex.ps1` 解析为 Codex 的 JavaScript 入口并用 Node 启动，避免 `spawn EINVAL`。`HOME3D_CODEX_BIN` 也支持原生 `codex.exe` 或该 JavaScript 入口的路径；修改环境变量后需重启开发服务器。
 
 ### 第一次使用
 

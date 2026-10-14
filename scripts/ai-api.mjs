@@ -39,8 +39,8 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { CODEX_MODEL, CODEX_REASONING_EFFORT, PLAN_REASONING_EFFORT, MODEL_LABEL, MIN_CODEX_VERSION, supportsCodexModel } from './ai-config.mjs'
+import { codexCommand } from './codex-command.mjs'
 
-const CODEX_BIN = process.env.HOME3D_CODEX_BIN || 'codex'
 const CODEX_HOME = process.env.CODEX_HOME || join(homedir(), '.codex')
 
 const UNDERSTAND_TIMEOUT_MS = 600_000
@@ -81,40 +81,73 @@ function readBody(req) {
  * the HTTP client disconnects mid-task) and flags the result `killed`.
  *
  * Two hard-won details:
- * - detached + process-group kill: codex spawns MCP-server grandchildren that
- *   inherit the stdio pipes; killing only the direct child leaves them (and
+ * - process-tree kill (taskkill on Windows, process group on Unix): codex
+ *   spawns MCP-server grandchildren that inherit the stdio pipes;
+ *   killing only the direct child leaves them (and
  *   the pipes) alive for seconds, and 'close' waits for the pipes.
  * - killed/timed-out runs settle on 'exit', not 'close' — same reason.
  */
 function runCodex(args, timeoutMs) {
   let child = null
   let killed = false
+  let settleExited = () => {}
+  const killChild = () => {
+    try { child?.kill('SIGKILL') } catch { /* already gone */ }
+  }
   const killTree = () => {
+    if (!child?.pid) return
+    if (process.platform === 'win32') {
+      if (child.exitCode !== null || child.signalCode !== null) return
+      // Killing only the npm Node launcher would leave the native CLI running.
+      try {
+        const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+        killer.on('error', killChild)
+        killer.on('exit', (code) => { if (code !== 0) killChild() })
+      } catch {
+        killChild()
+      }
+      return
+    }
     try {
       process.kill(-child.pid, 'SIGKILL') // negative pid = the process group
     } catch {
-      try {
-        child?.kill('SIGKILL')
-      } catch {
-        /* already gone */
-      }
+      killChild()
     }
   }
   const promise = new Promise((resolve) => {
     let settled = false
+    let timer
+    let stdout = ''
+    let stderr = ''
+    let timedOut = false
     const done = (r) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
       resolve(r)
     }
-    child = spawn(CODEX_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true })
-    let stdout = ''
-    let stderr = ''
-    let timedOut = false
-    const timer = setTimeout(() => {
+    // A child can exit before descendants release its stdout/stderr pipes.
+    // Cancellation must settle even when no further 'exit' event will arrive.
+    settleExited = () => {
+      if (child && (child.exitCode !== null || child.signalCode !== null)) {
+        done({ code: child.exitCode ?? -1, stdout, stderr, timedOut, killed })
+      }
+    }
+    try {
+      const command = codexCommand()
+      child = spawn(command.file, [...command.args, ...args], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: process.platform !== 'win32',
+        windowsHide: true,
+      })
+    } catch (err) {
+      done({ code: -1, stdout, stderr: err.message, timedOut, killed, error: err.code || err.message })
+      return
+    }
+    timer = setTimeout(() => {
       timedOut = true
       killTree()
+      settleExited()
     }, timeoutMs)
     child.stdout.on('data', (c) => {
       stdout += c
@@ -133,6 +166,7 @@ function runCodex(args, timeoutMs) {
   promise.kill = () => {
     killed = true
     killTree()
+    settleExited()
   }
   return promise
 }
@@ -174,8 +208,9 @@ let codexCheckCache = { at: 0, result: null }
 async function codexVersionError() {
   const r = await runCodex(['--version'], 3_000)
   if (r.error === 'ENOENT') return 'codex CLI not found on PATH'
+  if (r.error === 'CODEX_LAUNCHER') return r.stderr
   if (r.timedOut) return 'codex version check timed out'
-  if (r.error || r.code !== 0) return 'codex CLI failed to report its version'
+  if (r.error || r.code !== 0) return `codex CLI failed to report its version${r.error ? ` (${r.error})` : ''}`
   if (!supportsCodexModel(r.stdout)) return `codex CLI >= ${MIN_CODEX_VERSION} required for GPT-6 Astra — update: npm i -g @openai/codex@latest`
   return null
 }

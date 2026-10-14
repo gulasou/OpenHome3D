@@ -1,6 +1,9 @@
 node_modules
 dist
 .port
+.dev-server.pid
+openhome3d-dev.log
+openhome3d-dev.err.log
 *.zip
 .asset-cache
 .DS_Store
