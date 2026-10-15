@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const root = mkdtempSync(join(tmpdir(), 'home3d-ai-test-'))
 const testHome = join(root, 'codex')
-const mockBin = join(root, 'codex-mock')
+const mockBin = join(root, process.platform === 'win32' ? 'codex-mock.mjs' : 'codex-mock')
 writeFileSync(mockBin, `#!${process.execPath}\n${readFileSync(new URL('./fixtures/ai-mock-codex.mjs', import.meta.url), 'utf8')}`)
 chmodSync(mockBin, 0o755)
 // These overrides exist only in this test process and its mock children.

@@ -24,6 +24,10 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:mobile": "vite --mode mobile",
+    "mobile:setup": "node scripts/mobile-setup.mjs",
+    "smoke:mobile": "node --test scripts/test-mobile.mjs",
+    "smoke:mobile:ui": "node scripts/test-mobile-ui.mjs",
     "build": "tsc && tsc -p tsconfig.node.json && vite build",
     "build:pages": "tsc && tsc -p tsconfig.node.json && vite build --base=/OpenHome3D/",
     "preview": "vite preview",

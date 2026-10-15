@@ -44,7 +44,7 @@ export const useUI = create<UIState>()((set, get) => ({
   returnTo: null,
   forcedBrand: null,
   // phones start with the sidebar drawer closed (it overlays the canvas there)
-  collapsed: typeof window !== 'undefined' && window.innerWidth <= 720,
+  collapsed: typeof window !== 'undefined' && window.matchMedia('(max-width: 720px), (pointer: coarse) and (max-height: 500px)').matches,
   panMode: false,
   sectionOpen: {},
   toasts: [],

@@ -135,6 +135,10 @@ On Windows, npm's `codex.cmd` / `codex.ps1` launchers are resolved to the instal
 
 ## A five-minute first project
 
+### Phone / 手机桌面应用（同一 Wi-Fi）
+
+Run `npm run mobile:setup -- <Wi-Fi IPv4>`, then `npm run dev:mobile` for HTTPS access from Android Chrome or iPhone Safari. Follow [the mobile setup guide](docs/mobile.md) for mkcert, phone certificate trust, private-network firewall rules, access codes, and adding the app to the home screen. The computer must remain running; designs are stored separately on each device. 手机首次配置与安装步骤见该指南。
+
 1. Choose **Home** and start with Studio, 1BR, or 2BR — or import a floor-plan image when running locally with Codex.
 2. For templates, open **Room** to change type, dimensions or partition height. For imported architectural plans, use the structure panel to inspect levels, calibrate scale and edit walls/openings.
 3. Press **Shuffle** until the seeded furnishing feels close, then drag and edit individual pieces.
