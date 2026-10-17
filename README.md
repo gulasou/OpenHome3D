@@ -21,7 +21,7 @@ The [online demo](https://yuyou-dev.github.io/OpenHome3D/) runs entirely in the 
 
 The latest milestone adds a real AI layer to OpenHome3D, not just another editor control. Your own local [Codex CLI](https://github.com/openai/codex) gives the app two optional superpowers:
 
-1. **Understand a floor plan** — import a PNG or JPEG; Codex traces room polygons, walls, doors, windows, balconies, stairs and voids. Recognition opens a source/geometry comparison automatically; only **Import** replaces your current home.
+1. **Understand a floor plan** — import a PNG or JPEG; Codex traces room polygons, walls, doors, windows, balconies, stairs and voids. Recognition opens a source/geometry comparison automatically; optionally choose **Edit furniture**, place furniture plan symbols, then **Generate 3D** to build the matching scene. Your current home changes only after explicit confirmation.
 2. **Repaint the 3D scene** — turn the current cartoon composition into a photorealistic, cinematic, anime, cyberpunk, watercolor, clay, or cel-style image, while keeping the room layout and camera framing as the guide.
 
 | Editable OpenHome3D scene | Example local AI repaint |
@@ -237,6 +237,7 @@ Most users only need `npm run dev`. Maintainers may also use:
 | `npm run smoke` | Layout determinism, bounds, collisions, door avoidance, templates, plan conversion and walls |
 | `npm run smoke:architecture` | Synthetic geometry/import/furniture/project/state regressions for architectural plans |
 | `npm run smoke:precision:ui` | Mocked import/review/cancel flow, native modal isolation, mobile image fit and structural editing |
+| `npm run smoke:plan-furniture:ui` | Mocked 2D furniture editing, touch drag, exact import, empty drafts and failure recovery |
 | `npm run smoke:editor` | Edit history, preservation, openings, plan-image recovery, search, camera and screenshot regressions |
 | `npm run smoke:ai:live -- --run` | Explicit live check: one recognition and one generated image; requires a dev server and consumes account credits |
 | `npm run smoke:ai` | Middleware tests with a simulated codex executable; no real AI calls |
@@ -371,6 +372,14 @@ Windows 下会将 npm 安装的 `codex.cmd` / `codex.ps1` 解析为 Codex 的 Ja
 
 ### 编辑、保存与 AI 任务
 
+识别户型后，在核对弹窗点击「编辑家具」，即可在原图上添加和调整家具：
+
+1. 选择楼层和房间，从「平面家具库」把床、沙发等俯视线稿直接拖到图纸中的所选房间，松手添加；拖动时显示实际占地，红色预览表示非法位置，图纸外松手取消。手机可拖动线稿，在名称处滑动家具列表。也可点击卡片再点击图纸放置，点击「选择 / 移动」结束连续添加。每张平面图标明名称及尺寸，绑定具体的 3D 家具模型。
+2. 拖动家具调整位置，或在「已摆家具」列表选择家具，修改位置、角度、模型支持的宽深参数和等比缩放；支持删除、撤销与重做。
+3. 「放大 / 缩小 / 全图」调整图纸视图，「平移图纸」用于鼠标或手机单指平移。家具不能跨房间拖动，也不能进入墙、门区、楼梯和挑空。
+4. 点击「生成 3D」按这份平面布置生成场景，并自动切换到轴测视图；位置、角度、尺寸及选定款式保持一致，空房间不会自动补家具。跳过「编辑家具」仍使用原来的「导入」流程。
+
+家具库和图纸共用 SVG 线稿，平面图表达家具类型与布置，具体外观以绑定的 3D 模型为准；无法确定物件类型的上传模型显示标明名称的「通用图例」。编辑和生成不重新调用 AI，2D 占地使用最终模型的实际尺寸。放弃导入不会更改当前方案，生成后可以整体撤销。草稿刷新后丢失；生成完成后可保存为 `.home3d`。旧版简化识别结果不支持原图家具编辑。安卓/iPhone 真机操作仍需实际设备确认。
 
 - 手动添加、修改、锁定和旧版家具默认在「换一换」时保留；密度只更新未保护的自动装饰。房间尺寸调整只夹取现有家具位置，改房型保留家具及门窗；房间变化后自动规范门窗，断开的开口移除并提示。
 - 顶栏提供最多 50 步会话撤销/重做（Ctrl/⌘ Z、Ctrl/⌘ Shift Z 或 Ctrl Y），连续操作合并为一步；布局与户型原图一起恢复。完整工程导入的撤销还恢复投影和网格。上传文件/参考照片管理不入历史，删除上传模型清空历史。

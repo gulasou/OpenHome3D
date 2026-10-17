@@ -191,7 +191,7 @@ function Card({
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') onPick()
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick() }
       }}
       title={def.name}
     >

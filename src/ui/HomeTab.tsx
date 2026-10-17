@@ -1,4 +1,5 @@
 import PlanDialog from './PlanDialog'
+import type { FurnitureInstance } from '../models/registry'
 import ArchitecturePanel, { PlanReview } from './ArchitecturePanel'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useStore } from '../state/store'
@@ -7,6 +8,7 @@ import { HOME_TEMPLATES } from '../gen/templates'
 import { ROOM_TYPES, getRoomType } from '../gen/roomTypes'
 import { planJsonToHome, type ImportReport } from '../gen/importPlan'
 import { aiStatus, cancelAiTask, downscaleImageToPng, understandPlan } from '../lib/ai'
+import { requestView } from '../three/runtime'
 import {
   roomById,
   openingIntervals,
@@ -245,11 +247,11 @@ function ImportRow() {
     )
   }
 
-  const apply = () => {
+  const apply = (furniture?: FurnitureInstance[]) => {
     if (!pending) return
     try {
       const { home, report } = pending
-      importHome(home, pending.dataUrl)
+      importHome(home, pending.dataUrl, furniture)
       const dropped = report.roomsDropped + report.doorsDropped + report.windowsDropped
       pushToast(
         `已导入 ${report.roomsApplied} 房间/${report.doorsApplied} 门/${report.windowsApplied} 窗 Imported` +
@@ -260,6 +262,12 @@ function ImportRow() {
       return
     }
     reset()
+    if (furniture !== undefined) {
+      useStore.getState().setPlanTab('room')
+      useStore.getState().setProjection('isometric')
+      if (window.matchMedia('(max-width: 720px), (pointer: coarse) and (max-height: 500px)').matches && !useUI.getState().collapsed) useUI.getState().toggleCollapsed()
+      requestAnimationFrame(() => requestView('reset'))
+    }
   }
 
   return (

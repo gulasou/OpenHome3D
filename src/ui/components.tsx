@@ -66,6 +66,7 @@ export function NumberInput({
       <span className="row-value num-input">
         <input
           type="number"
+          aria-label={typeof label === 'string' ? label : undefined}
           value={text ?? value.toFixed(digits)}
           min={min}
           max={max}

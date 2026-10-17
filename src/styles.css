@@ -128,12 +128,6 @@ body.sidebar-collapsed .app-canvas {
   border-bottom: 2px solid var(--ink);
 }
 
-/* GitHub repo link pinned to the header's right edge */
-.sb-github {
-  margin-left: auto;
-  text-decoration: none;
-}
-
 .sb-feedback {
   display: block;
   margin: 0 16px 18px;
@@ -1996,3 +1990,47 @@ textarea.input:focus,
 .plan-dialog-review .plan-review-controls { flex-shrink:0; max-height:45%; overflow:auto; }
 .plan-dialog-review [data-plan-trace] { flex:1; min-height:0; height:100%; }
 .plan-dialog-review .plan-legacy-review { min-height:0; overflow:auto; }
+
+.plan-furniture-editor { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+.plan-furniture-tools { display:flex; flex-wrap:wrap; align-items:end; gap:8px; margin:8px 0; }
+.plan-furniture-tools label { flex:1 1 140px; }
+.plan-furniture-tools > .input { flex:1 1 140px; width:0; min-width:140px; }
+.plan-furniture-editor button,.plan-furniture-editor input,.plan-furniture-editor select,.plan-furniture-editor summary { min-height:44px; }
+.plan-furniture-editor summary { display:flex; align-items:center; cursor:pointer; }
+.plan-dialog-review .plan-furniture-canvas { display:block; flex:none; height:clamp(260px,45dvh,560px); min-height:260px; touch-action:none; user-select:none; border:2px solid var(--ink); }
+.plan-furniture-canvas [data-furniture-id] { cursor:move; }
+.plan-furniture-canvas polygon { vector-effect:non-scaling-stroke; }
+.plan-furniture-canvas .plan-furniture-hit { fill:transparent; stroke:none; pointer-events:all; }
+.plan-furniture-canvas .selected .plan-furniture-hit { fill:var(--blue); fill-opacity:.15; stroke:var(--select); stroke-width:2; }
+.plan-furniture-canvas text { fill:var(--ink); stroke:var(--paper); stroke-width:3px; paint-order:stroke; pointer-events:none; }
+.plan-furniture-symbol { fill:white; stroke:var(--ink); stroke-width:1.25; pointer-events:none; }
+.plan-furniture-symbol > * { vector-effect:non-scaling-stroke; }
+.plan-furniture-symbol path { fill:none; }
+.plan-furniture-preview { width:100%; height:100px; padding:8px; overflow:visible; }
+.plan-furniture-models .plan-furniture-preview { touch-action:none; cursor:grab; }
+.plan-furniture-models .card { user-select:none; }
+.plan-furniture-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(240px,32%); gap:12px; margin-bottom:12px; }
+.plan-furniture-library { min-width:0; max-height:clamp(260px,45dvh,560px); overflow:auto; overscroll-behavior:contain; padding:0 4px; }
+.plan-furniture-drop { pointer-events:none; opacity:.75; }
+.plan-furniture-drop rect { fill:var(--blue); fill-opacity:.2; stroke:var(--select); stroke-width:2px; stroke-dasharray:5 3; vector-effect:non-scaling-stroke; }
+.plan-furniture-drop.invalid rect { fill:var(--pink); stroke:#b42318; }
+.plan-furniture-drag-ghost { position:fixed; width:72px; height:72px; transform:translate(-50%,-50%); pointer-events:none; opacity:.8; z-index:1; }
+.plan-furniture-models .card { min-width:0; color:var(--ink); }
+.plan-furniture-models .card-name { width:100%; }
+.plan-furniture-properties { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); align-items:center; gap:8px 16px; margin:12px 0; }
+.plan-furniture-properties .row { min-width:0; }
+.plan-furniture-models { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px; padding:4px; }
+.plan-furniture-tools button[aria-pressed="true"] { background:var(--blue); }
+.plan-dialog-furniture .plan-dialog-body { display:block; overflow:auto; }
+.plan-dialog-furniture .plan-review-controls { max-height:none; overflow:visible; }
+.plan-dialog-furniture .plan-furniture-editor { overflow:visible; }
+.plan-furniture-message { height:3em; overflow:auto; }
+@media (max-width:600px) {
+  .plan-furniture-workspace { grid-template-columns:minmax(0,1fr); }
+  .plan-dialog-furniture .plan-furniture-canvas { height:30dvh; min-height:180px; }
+  .plan-furniture-library { max-height:230px; }
+}
+@media (max-height:500px) {
+  .plan-dialog-furniture .plan-furniture-canvas { height:calc(100dvh - 160px); min-height:160px; }
+  .plan-furniture-library { max-height:calc(100dvh - 160px); }
+}

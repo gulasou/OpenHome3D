@@ -39,6 +39,45 @@ try {
   const codec = await vite.ssrLoadModule('/src/lib/projectPackage.ts')
   const idb = await vite.ssrLoadModule('virtual:architecture-idb')
   const s = () => store.getState()
+  const draftHome = architectureToHome(plan)
+  const recognizedDraft = importArchitecturalFurniture(draftHome, 'DRAFT', 85, false).furniture
+  assert.ok(recognizedDraft.length)
+  assert.ok(recognizedDraft.every(item => item.roomId === 'living'), 'draft does not populate empty upper room')
+  const originalTrace = JSON.stringify(draftHome.architecture)
+  const beforeDraft = s().exportProject()
+  const originalImage = s().planImageUrl
+  s().importHome(draftHome, 'data:image/png;base64,draft', recognizedDraft)
+  assert.deepEqual(s().furniture, recognizedDraft, 'exact model, pose, parameters and scale survive import')
+  assert.equal(JSON.stringify(draftHome.architecture), originalTrace, 'draft leaves recognition evidence unchanged')
+  assert.notEqual(s().furniture[0].params, recognizedDraft[0].params, 'scene owns its parameter copy')
+  s().undo()
+  assert.equal(s().exportProject(), beforeDraft, 'draft import is one atomic undo')
+  assert.equal(s().planImageUrl, originalImage)
+  s().redo()
+  assert.equal(s().planImageUrl, 'data:image/png;base64,draft')
+  assert.deepEqual(s().furniture, recognizedDraft)
+  const draftPackage = await codec.exportCompleteProject()
+  await codec.importCompleteProject(draftPackage)
+  assert.deepEqual(s().furniture.map(({id,...item})=>item), recognizedDraft.map(({id,...item})=>item), 'project roundtrip preserves draft furniture')
+  const validItem = recognizedDraft[0]
+  for (const invalid of [
+    [validItem, validItem], [{ ...validItem, modelId: 'missing' }], [{ ...validItem, roomId: 'missing' }],
+    [{ ...validItem, position: [NaN, 0] }], [{ ...validItem, rotationY: Infinity }], [{ ...validItem, scale: 0 }],
+    [{ ...validItem, params: { ...validItem.params, Width: -1 } }],
+    [{ ...validItem, position: [0, 0] }],
+  ]) {
+    const unchanged = s().exportProject(), image = s().planImageUrl
+    assert.throws(() => s().importHome(draftHome, 'invalid-image', invalid))
+    assert.equal(s().exportProject(), unchanged, 'invalid draft cannot partially replace scene')
+    assert.equal(s().planImageUrl, image)
+  }
+  s().importHome(draftHome, undefined, [])
+  assert.deepEqual(s().furniture, [], 'explicit empty draft never regenerates furniture')
+  s().importHome(draftHome, undefined, [{ ...validItem, locked: false, source: 'generated' }])
+  s().reshuffleFurniture()
+  assert.ok(s().furniture.some(item => item.id === validItem.id && item.source === 'manual'), 'confirmed draft survives shuffle as manual work')
+  s().importHome(draftHome)
+  assert.ok(s().furniture.some(item => item.roomId === 'upper-room'), 'omitted draft retains legacy fallback')
   const dimensionPlan = { ...plan, dimensions: [
     { label: '8000', axis: 'x', from: 1, to: 9, meters: 8, status: 'used' },
     { label: '9000', axis: 'x', from: 1, to: 9, meters: 9, status: 'conflict' },

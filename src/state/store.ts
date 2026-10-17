@@ -30,7 +30,7 @@ import { deletePlanImage, loadPlanImage, PLAN_IMAGE_KEY, savePlanImage } from '.
 import { createHistory } from './history'
 import type { ArchitecturalPlan } from './architecture'
 import { validateArchitecture } from '../gen/importArchitecture'
-import { architecturalFurnitureFits, canonicalArchitecturalHome, findArchitecturalPosition, generateArchitecturalRoom, importArchitecturalFurniture } from '../gen/architecturalFurniture'
+import { architecturalFurnitureFits, canonicalArchitecturalHome, findArchitecturalPosition, generateArchitecturalRoom, importArchitecturalFurniture, validateFurnitureDraft } from '../gen/architecturalFurniture'
 
 export type PlanTab = 'home' | 'room'
 export type Projection = 'isometric' | 'perspective'
@@ -106,7 +106,7 @@ export interface HGState extends StructureSettings {
   randomizeSeed: () => void
   newRoom: () => void
   newHome: (templateId: string) => void
-  importHome: (home: HomeDef, imageUrl?: string) => void
+  importHome: (home: HomeDef, imageUrl?: string, furniture?: FurnitureInstance[]) => void
   /** Save the imported plan image (dataURL) to IndexedDB and mark it present. */
   setPlanImage: (dataUrl: string) => void
   /** Drop the imported plan image (IndexedDB + flag). */
@@ -532,16 +532,17 @@ export const useStore = create<HGState>()(
           })
         },
 
-        /** Adopt an imported home (floor-plan recognition): keep the current seed, lay out every room. */
-        importHome: (home, imageUrl) => {
+        /** Adopt structure and image atomically, using an exact draft when supplied. */
+        importHome: (home, imageUrl, furniture) => {
           home = home.architecture ? canonicalArchitecturalHome(home) : reconcileOpenings(home).home
           const s = get()
-          const imported = home.architecture ? importArchitecturalFurniture(home, s.seed, s.extras) : null
+          if (furniture !== undefined) validateFurnitureDraft(home, furniture)
+          const imported = furniture === undefined && home.architecture ? importArchitecturalFurniture(home, s.seed, s.extras) : null
           if (imported && home.architecture) home = {...home,architecture:{...home.architecture,warnings:[...new Set(imported.warnings)]}}
           set({
             home,
             activeRoomId: home.rooms.find(room => !home.architecture || ['room', 'balcony'].includes(home.architecture.spaces.find(space => space.id === room.id)!.kind))?.id ?? home.rooms[0].id,
-            furniture: imported?.furniture ?? regenAll({ seed: s.seed, extras: s.extras, home }, home.rooms),
+            furniture: furniture?.map(item => ({ ...item, position: [...item.position], params: { ...item.params }, source: 'manual' as const })) ?? imported?.furniture ?? regenAll({ seed: s.seed, extras: s.extras, home }, home.rooms),
             structureNotice: imported?.warnings.length ? `${imported.warnings.length} 项识别/家具提示已保存在专业面板 Review ${imported.warnings.length} notes in the structure panel` : null,
             planImageKey: imageUrl ? PLAN_IMAGE_KEY : null,
             planImageUrl: imageUrl ?? null,

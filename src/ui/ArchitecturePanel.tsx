@@ -1,5 +1,8 @@
 import { calibrateArchitecture } from '../gen/calibrateArchitecture'
-import { useState } from 'react'
+import { useState, type SVGProps } from 'react'
+import type { FurnitureInstance } from '../models/registry'
+import { importArchitecturalFurniture } from '../gen/architecturalFurniture'
+import PlanFurnitureEditor from './PlanFurnitureEditor'
 import type { ArchitecturalPlan } from '../state/architecture'
 import { useStore } from '../state/store'
 import { useUI } from './uiStore'
@@ -10,10 +13,10 @@ import type { HomeDef } from '../state/home'
 import { requestView } from '../three/runtime'
 
 /** A trace of the same metric model used by 3D, registered to original source pixels. */
-export function PlanTrace({ plan, image, opacity = .65 }: {plan:ArchitecturalPlan;image:string|null;opacity?:number}) {
+export function PlanTrace({ plan, image, opacity = .65, children, ...svgProps }: {plan:ArchitecturalPlan;image:string|null;opacity?:number} & SVGProps<SVGSVGElement>) {
   const scale=plan.source.scale
   const points=(p:[number,number][])=>p.map(([x,z])=>`${x/scale},${z/scale}`).join(' ')
-  return <svg data-plan-trace viewBox={`0 0 ${plan.source.width} ${plan.source.height}`} style={{width:'100%',maxHeight:'72vh',background:'white'}}>
+  return <svg data-plan-trace viewBox={`0 0 ${plan.source.width} ${plan.source.height}`} style={{width:'100%',maxHeight:'72vh',background:'white'}} {...svgProps}>
     {image && <image href={image} width={plan.source.width} height={plan.source.height} opacity={opacity}/>}
     {plan.spaces.map(s=><polygon key={s.id} points={points(s.polygon)} fill={s.kind==='void'?'var(--pink)':'var(--blue)'} fillOpacity={s.kind==='void'?.3:.10} stroke="var(--select)" strokeWidth="1.5" strokeDasharray={s.kind==='void'?'8 5':undefined}><title>{s.id}: {s.name} · {polygonArea(s.polygon).toFixed(2)} m²</title></polygon>)}
     {plan.walls.map(w=><line key={w.id} x1={w.start[0]/scale} y1={w.start[1]/scale} x2={w.end[0]/scale} y2={w.end[1]/scale} stroke="var(--select)" strokeWidth={Math.max(2,w.thickness/scale)} opacity=".65"><title>{w.id} · {w.thickness.toFixed(3)} m</title></line>)}
@@ -21,26 +24,37 @@ export function PlanTrace({ plan, image, opacity = .65 }: {plan:ArchitecturalPla
       const w=plan.walls.find(w=>w.id===o.wallId)!,l=wallLength(w),dx=(w.end[0]-w.start[0])/l,dz=(w.end[1]-w.start[1])/l
       return <line key={o.id} x1={(w.start[0]+dx*(o.offset-o.width/2))/scale} y1={(w.start[1]+dz*(o.offset-o.width/2))/scale} x2={(w.start[0]+dx*(o.offset+o.width/2))/scale} y2={(w.start[1]+dz*(o.offset+o.width/2))/scale} stroke={o.kind==='window'?'var(--yellow)':'var(--pink)'} strokeWidth={Math.max(4,w.thickness/scale+2)}><title>{o.id} · {o.kind} · {o.width.toFixed(2)} m</title></line>
     })}
+    {children}
   </svg>
 }
 
 export function PlanReview({plan,home,image,onClose,onImport,summary,warnings=[],error}:{
-  plan?:ArchitecturalPlan;home?:HomeDef;image:string|null;onClose:()=>void;onImport?:()=>void;summary?:string;warnings?:string[];error?:string|null
+  plan?:ArchitecturalPlan;home?:HomeDef;image:string|null;onClose:()=>void;onImport?:(furniture?:FurnitureInstance[])=>void;summary?:string;warnings?:string[];error?:string|null
 }) {
   const [opacity,setOpacity]=useState(.7)
-  return <PlanDialog className="plan-dialog-review" title={onImport?'核对户型 · 2 / 3 Review plan':'原图与解析叠加 Trace review'} label="户型解析核对 Plan review" onDismiss={onClose}
-    actions={<><GhostButton onClick={onClose}>{onImport?'放弃导入 Cancel':'关闭 Close'}</GhostButton>{onImport&&<PrimaryButton onClick={onImport}>导入 Import</PrimaryButton>}</>}>
+  const [draft,setDraft]=useState<FurnitureInstance[] | null>(null)
+  const [draftWarnings,setDraftWarnings]=useState<string[]>([])
+  const startEditing=()=>{
+    if (!home?.architecture) return
+    const {seed,extras}=useStore.getState()
+    const result=importArchitecturalFurniture(home,seed,extras,false)
+    setDraft(result.furniture)
+    setDraftWarnings(result.warnings)
+  }
+  return <PlanDialog className={`plan-dialog-review${draft!==null?' plan-dialog-furniture':''}`} title={onImport?'核对户型 · 2 / 3 Review plan':'原图与解析叠加 Trace review'} label="户型解析核对 Plan review" onDismiss={onClose}
+    actions={<><GhostButton onClick={onClose}>{onImport?'放弃导入 Cancel':'关闭 Close'}</GhostButton>{onImport&&draft===null&&plan&&home&&<GhostButton onClick={startEditing}>编辑家具 Edit furniture</GhostButton>}{onImport&&<PrimaryButton onClick={()=>onImport(draft??undefined)}>{draft===null?'导入 Import':'生成 3D'}</PrimaryButton>}</>}>
     <div className="plan-review-controls">
       {error&&<p role="alert">{error}</p>}
       {summary&&<p>{summary}</p>}
-      {onImport&&<p className="caption">核对后点击「导入」替换当前方案，导入后可撤销。Review, then import to replace the current plan. You can undo.</p>}
-      {plan&&<><p className="caption">蓝色：空间与墙线 · 粉色：门洞 · 黄色：窗 · 虚线：挑空。解析与 3D 使用相同几何。Blue: geometry · Pink: doors · Yellow: windows · Dashed: void.</p>
+      {onImport&&draft===null&&<p className="caption">核对后点击「导入」替换当前方案，导入后可撤销。Review, then import to replace the current plan. You can undo.</p>}
+      {plan&&<>{draft===null&&<p className="caption">蓝色：空间与墙线 · 粉色：门洞 · 黄色：窗 · 虚线：挑空。解析与 3D 使用相同几何。Blue: geometry · Pink: doors · Yellow: windows · Dashed: void.</p>}
       <label className="plan-review-opacity">原图透明度 Image opacity <input aria-label="原图透明度 Image opacity" type="range" min="0" max="1" step=".05" value={opacity} onChange={e=>setOpacity(Number(e.target.value))}/></label></>}
-      {warnings.length>0&&<details><summary>需要核对 {warnings.length} 项 Review notes</summary>{warnings.map((warning,index)=><p className="caption" key={index}>{warning}</p>)}</details>}
+      {draft===null&&warnings.length>0&&<details><summary>需要核对 {warnings.length} 项 Review notes</summary>{warnings.map((warning,index)=><p className="caption" key={index}>{warning}</p>)}</details>}
+      {draft!==null&&<><p className="caption">空房间不补家具；刷新会丢失草稿。Empty rooms stay empty.</p>{draftWarnings.length>0&&<details><summary>家具匹配提示 Furniture notes ({draftWarnings.length})</summary>{draftWarnings.map((warning,index)=><p className="caption" key={index}>{warning}</p>)}</details>}</>}
     </div>
-    {plan?<PlanTrace plan={plan} image={image} opacity={opacity}/>:<div className="plan-legacy-review">
+    {draft!==null&&home?.architecture?<PlanFurnitureEditor home={home} image={image} opacity={opacity} furniture={draft} onChange={setDraft}/>:plan?<PlanTrace plan={plan} image={image} opacity={opacity}/>:<div className="plan-legacy-review">
       {image&&<img className="plan-dialog-image" src={image} alt="户型原图 Original plan"/>}
-      <div><p className="caption">此结果为简化布局，请核对空间与尺寸。Simplified layout: review rooms and dimensions.</p>{home?.rooms.map(room=><p key={room.id}>{room.name} · {room.rect.w.toFixed(1)} × {room.rect.d.toFixed(1)} m</p>)}</div>
+      <div><p className="caption">此结果为简化布局，请核对空间与尺寸；本次结果不支持原图家具编辑。Simplified layout: review rooms and dimensions.</p>{home?.rooms.map(room=><p key={room.id}>{room.name} · {room.rect.w.toFixed(1)} × {room.rect.d.toFixed(1)} m</p>)}</div>
     </div>}
   </PlanDialog>
 }

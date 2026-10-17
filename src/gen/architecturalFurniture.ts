@@ -150,7 +150,7 @@ export function generateArchitecturalRoom(home: HomeDef, room: RoomDef, seed: st
   })
 }
 
-export function importArchitecturalFurniture(home: HomeDef, seed: string, extras: number): { furniture: FurnitureInstance[]; warnings: string[] } {
+export function importArchitecturalFurniture(home: HomeDef, seed: string, extras: number, generateFallback = true): { furniture: FurnitureInstance[]; warnings: string[] } {
   const plan = home.architecture!
   const warnings = [...plan.warnings]
   const furniture = home.rooms.flatMap(room => {
@@ -162,12 +162,38 @@ export function importArchitecturalFurniture(home: HomeDef, seed: string, extras
       if (!instance) warnings.push(item.type === 'bed' ? `未能安全放置识别床 ${item.label || '床'} (${room.name}) / Recognized bed missing` : `未能安全匹配家具 ${item.label || item.type} (${room.name}) / Furniture not matched`)
       return instance ? [instance] : []
     })
-    if (matched.length) return matched
+    if (matched.length || !generateFallback) return matched
     const generated = generateArchitecturalRoom(home, room, seed, extras)
     warnings.push(`${room.name} 未匹配到识别家具，已生成 ${generated.length} 件可用摆放 / Generated fallback furniture`)
     return generated
   })
   return { furniture, warnings }
+}
+
+/** Validate the complete draft before changing the scene; an empty draft is intentional. */
+export function validateFurnitureDraft(home: HomeDef, furniture: FurnitureInstance[]): void {
+  if (!home.architecture || !Array.isArray(furniture)) throw new Error('家具草稿需要精确户型 Architectural plan required')
+  const ids = new Set<string>()
+  for (const item of furniture) {
+    const def = getModel(item.modelId)
+    if (!def || typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.label !== 'string' || !home.rooms.some(room => room.id === item.roomId)
+      || !Array.isArray(item.position) || item.position.length !== 2 || !item.position.every(Number.isFinite)
+      || !Number.isFinite(item.rotationY) || !Number.isFinite(item.scale) || item.scale <= 0
+      || !item.params || Array.isArray(item.params) || typeof item.params !== 'object'
+      || !Object.values(item.params).every(value => typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value))
+      || Object.keys(item.params).some(key => !def.params?.some(spec => spec.key === key))) {
+      throw new Error('家具数据无效 Invalid furniture draft')
+    }
+    for (const spec of def.params ?? []) {
+      const value = item.params[spec.key]
+      if (spec.kind === 'boolean' ? typeof value !== 'boolean' : typeof value !== 'number' || value < (spec.min ?? -Infinity) || value > (spec.max ?? Infinity)) {
+        throw new Error(`家具参数无效 Invalid parameter: ${spec.label}`)
+      }
+    }
+    if (!footprintOf(def, item.params, item.scale).every(value => Number.isFinite(value) && value > 0)
+      || !architecturalFurnitureFits(home, item, def)) throw new Error('家具超出房间或占用墙、门区、楼梯及挑空，请调整位置 Furniture outside usable floor')
+    ids.add(item.id)
+  }
 }
 
 /** Returns an actual usable position when the polygon's bounding-box center falls outside it. */
