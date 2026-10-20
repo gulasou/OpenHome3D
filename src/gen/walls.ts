@@ -52,6 +52,21 @@ export interface WallDoorway {
   kind: 'door' | 'open'
 }
 
+/** Shared by rendering and navigation so the walkable gap matches the visible doorway. */
+export function clampedDoorways(seg: WallSegment, L: number) {
+  const out: { dl: number; dr: number; kind: 'door' | 'open' }[] = []
+  let prev = 0
+  const doors = [...seg.doorways].sort((a, b) => a.u - b.u)
+  for (const d of doors) {
+    const dl = Math.max(prev === 0 ? 0.2 : prev + 0.05, d.u - d.w / 2)
+    const dr = Math.min(L - 0.05, d.u + d.w / 2)
+    if (dr - dl < 0.2) continue
+    out.push({ dl, dr, kind: d.kind })
+    prev = dr
+  }
+  return out
+}
+
 export interface WallWindow {
   u: number
   w: number

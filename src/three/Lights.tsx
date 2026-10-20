@@ -7,10 +7,11 @@ import { homeAABB, homeForRoomLevel } from '../state/home'
  * shining from the window side (-x), high up, casting soft PCF shadows sized
  * to the home.
  */
-export default function Lights() {
+export default function Lights({ levelId }: { levelId?: string }) {
   const home = useStore((s) => s.home)
   const activeRoomId = useStore(s=>s.activeRoomId)
-  const aabb = homeAABB(homeForRoomLevel(home,activeRoomId))
+  const roomId = levelId ? home.architecture?.spaces.find(s => s.levelId === levelId)?.id ?? activeRoomId : activeRoomId
+  const aabb = homeAABB(homeForRoomLevel(home,roomId))
   const extent = Math.max(aabb.w, aabb.d) + 2
 
   return (

@@ -3,6 +3,21 @@ import * as THREE from 'three'
 import { useStore } from '../state/store'
 import { homeAABB, homeHeight, homeForRoomLevel } from '../state/home'
 import { fitHomeCamera } from './cameraFit'
+import { captureTour } from './panoramaCapture'
+import type { TourNode } from '../lib/panorama'
+import { startWalkthrough, type WalkStatus } from './walkthrough'
+import type { WalkMap } from '../lib/walkthrough'
+export type { WalkController, WalkStatus } from './walkthrough'
+
+export function beginWalkthrough(canvas: HTMLCanvasElement, map: WalkMap, roomId: string, status: (value: WalkStatus) => void) {
+  if (!rootState) throw new Error('3D 场景尚未就绪')
+  return startWalkthrough(rootState, canvas, map, roomId, status)
+}
+
+export function generatePanoramaTour(nodes: Omit<TourNode, 'image' | 'hotspots'>[], signal: AbortSignal, progress: (done: number) => void) {
+  if (!rootState) throw new Error('3D 场景尚未就绪')
+  return captureTour(rootState, nodes, signal, progress)
+}
 
 /** Camera view presets the UI can request (consumed by CameraRig). */
 export type ViewPreset = 'iso-ne' | 'iso-nw' | 'iso-se' | 'iso-sw' | 'top' | 'reset'

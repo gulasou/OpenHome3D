@@ -12,6 +12,9 @@ import Home from './Home'
 import HomeEditor from './HomeEditor'
 import FurnitureItem from './FurnitureItem'
 import Effects from './Effects'
+import { usePanoramaCapture } from './panoramaState'
+import PanoramaCeilings from './PanoramaCeilings'
+import PanoramaAssets from './PanoramaAssets'
 import { emitSceneReady, emitZoomPct, setRootState } from './runtime'
 
 /** Scratch vector for the perspective zoom reference point (home AABB center). */
@@ -130,7 +133,10 @@ export default function SceneRoot() {
   const furniture = useStore((s) => s.furniture)
   const activeRoomId = useStore(s=>s.activeRoomId)
   const architecture = home.architecture
-  const levelId=architecture?.spaces.find(s=>s.id===activeRoomId)?.levelId??architecture?.levels[0].id
+  const captureLevel = usePanoramaCapture(s => s.levelId)
+  const walking = usePanoramaCapture(s => s.walking)
+  const capture = captureLevel !== null
+  const levelId=captureLevel ?? architecture?.spaces.find(s=>s.id===activeRoomId)?.levelId??architecture?.levels[0].id
   const showFurniture = useStore((s) => s.showFurniture)
   const panMode = useUI((s) => s.panMode)
   const planTab = useStore((s) => s.planTab)
@@ -166,10 +172,12 @@ export default function SceneRoot() {
       }}
     >
       <CameraRig />
-      <Lights />
-      {architecture && levelId ? <ArchitecturalHome plan={architecture} levelId={levelId}/> : <Home />}
-      {planTab === 'home' && !architecture && <HomeEditor />}
-      {showFurniture &&
+      <Lights levelId={captureLevel ?? undefined}/>
+      <PanoramaAssets key={captureLevel ?? 'editor'} active={capture}>
+      <group name={capture ? `panorama-level:${captureLevel}` : 'editor-level'}>
+      {architecture && levelId ? <ArchitecturalHome plan={architecture} levelId={levelId} capture={capture} walking={walking}/> : <Home capture={capture} walking={walking}/>}
+      {captureLevel && <PanoramaCeilings levelId={captureLevel}/>}
+      {(capture || showFurniture) &&
         home.rooms.filter(r=>!architecture || architecture.spaces.some(s=>s.id===r.id && s.levelId===levelId)).map((r) => (
           <group key={r.id} position={[r.rect.x, 0, r.rect.z]}>
             {furniture
@@ -179,11 +187,18 @@ export default function SceneRoot() {
                   key={inst.id}
                   instance={inst}
                   roomOffset={[r.rect.x, r.rect.z]}
+                  capture={capture}
+                  mountHeight={capture ? architecture?.levels.find(l => l.id === levelId)?.height : undefined}
                 />
               ))}
           </group>
         ))}
-      <Effects />
+      </group>
+      </PanoramaAssets>
+      <group visible={!capture}>
+        {planTab === 'home' && !architecture && <HomeEditor />}
+      </group>
+      {!capture && <Effects />}
       <ZoomProbe />
       <ReadyProbe />
     </Canvas>

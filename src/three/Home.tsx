@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import { Edges } from '@react-three/drei'
 import { useStore } from '../state/store'
 import { homeAABB, type RoomDef } from '../state/home'
-import { deriveWalls, WALL_T, type WallSegment } from '../gen/walls'
+import { clampedDoorways, deriveWalls, WALL_T, type WallSegment } from '../gen/walls'
 import { EDGE } from '../models/parametric/shared'
 import { SHELL } from '../models/palette'
 import { toonGradientMap } from '../lib/toon'
@@ -38,21 +38,6 @@ function WallMesh({
 
 function segLength(seg: WallSegment): number {
   return Math.hypot(seg.to[0] - seg.from[0], seg.to[1] - seg.from[1])
-}
-
-/** Doorways with their gap interval clamped into the segment (like Room.tsx's dl/dr). */
-function clampedDoorways(seg: WallSegment, L: number) {
-  const out: { dl: number; dr: number; kind: 'door' | 'open' }[] = []
-  let prev = 0
-  const doors = [...seg.doorways].sort((a, b) => a.u - b.u)
-  for (const d of doors) {
-    const dl = Math.max(prev === 0 ? 0.2 : prev + 0.05, d.u - d.w / 2)
-    const dr = Math.min(L - 0.05, d.u + d.w / 2)
-    if (dr - dl < 0.2) continue
-    out.push({ dl, dr, kind: d.kind })
-    prev = dr
-  }
-  return out
 }
 
 /** Windows that pass the size guard, clamped into the segment. */
@@ -153,7 +138,7 @@ function Partition({ room, wallHeight }: { room: RoomDef; wallHeight: number }) 
  * normal for cutaway; interior walls are centered on the shared boundary
  * and never hide.
  */
-export default function Home() {
+export default function Home({ capture = false, walking = false }: { capture?: boolean; walking?: boolean }) {
   const home = useStore((s) => s.home)
   const wallHeight = useStore((s) => s.wallHeight)
   const cutawayWalls = useStore((s) => s.cutawayWalls)
@@ -172,10 +157,10 @@ export default function Home() {
         return {
           seg,
           doors: clampedDoorways(seg, L),
-          wins: clampedWindows(seg, L, windowsOn),
+          wins: clampedWindows(seg, L, capture || windowsOn),
         }
       }),
-    [segments, windowsOn],
+    [segments, windowsOn, capture],
   )
 
   const geoms = useMemo(
@@ -198,7 +183,7 @@ export default function Home() {
     camera.getWorldDirection(camDir.current)
     wallRefs.current.forEach(({ obj, n }) => {
       // outward normal opposing the view direction → wall stands in front of the camera
-      obj.visible = !cutawayWalls || n.dot(camDir.current) >= -0.05
+      obj.visible = capture || !cutawayWalls || n.dot(camDir.current) >= -0.05
     })
   })
 
@@ -250,7 +235,7 @@ export default function Home() {
             <WallMesh geometry={geoms[i]} position={[0, 0, 0]} />
 
             {/* door leaves, hinged at the gap start (kind 'open' has no leaf) */}
-            {doorLeaves &&
+            {!walking && (capture || doorLeaves) &&
               doors.map((d, j) =>
                 d.kind !== 'door' ? null : (
                   <group

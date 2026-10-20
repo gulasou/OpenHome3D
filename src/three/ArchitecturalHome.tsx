@@ -213,7 +213,7 @@ function Stair({ space, voids, levelHeight }: { space: ArchitecturalSpace; voids
 }
 
 /** One architectural level, displayed at y=0; elevation remains plan metadata. */
-export default function ArchitecturalHome({ plan, levelId }: { plan: ArchitecturalPlan; levelId: string }) {
+export default function ArchitecturalHome({ plan, levelId, capture = false, walking = false }: { plan: ArchitecturalPlan; levelId: string; capture?: boolean; walking?: boolean }) {
   const [topSection, setTopSection] = useState(false)
   const lastTopSection = useRef(false)
   const viewDirection = useMemo(() => new THREE.Vector3(), [])
@@ -225,7 +225,7 @@ export default function ArchitecturalHome({ plan, levelId }: { plan: Architectur
       setTopSection(next)
     }
   })
-  const cutHeight = topSection ? 1.2 : Infinity
+  const cutHeight = topSection && !capture ? 1.2 : Infinity
   const cutaway = useStore(s => s.cutawayWalls)
   const floorSlab = useStore(s => s.floorSlab)
   const windows = useStore(s => s.windows)
@@ -244,7 +244,7 @@ export default function ArchitecturalHome({ plan, levelId }: { plan: Architectur
       const height = Math.min(ledge.height, cutHeight)
       return height > 0 && <group key={ledge.id} position-y={height}><Floor pieces={ledge.pieces} thickness={height} /></group>
     })}
-    {walls.map(wall => <Wall key={wall.id} wall={wall} neighbors={walls} openings={openings.get(wall.id)!} spaces={spaces} cutaway={cutaway} windows={windows} doorLeaves={doorLeaves} cutHeight={cutHeight} />)}
+    {walls.map(wall => <Wall key={wall.id} wall={wall} neighbors={walls} openings={openings.get(wall.id)!} spaces={spaces} cutaway={!capture && cutaway} windows={capture || windows} doorLeaves={!walking && (capture || doorLeaves)} cutHeight={cutHeight} />)}
     {spaces.filter(space => space.kind === 'stair').map(space => <Stair key={space.id} space={space} voids={voids} levelHeight={levelHeight} />)}
   </group>
 }

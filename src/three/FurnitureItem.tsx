@@ -88,13 +88,17 @@ const captureOf = (e: ThreeEvent<PointerEvent>) => e.target as unknown as Captur
 export default function FurnitureItem({
   instance,
   roomOffset,
+  capture = false,
+  mountHeight,
 }: {
   instance: FurnitureInstance
+  capture?: boolean
+  mountHeight?: number
   /** room center in home coords; drag hits are converted to room-local with it */
   roomOffset: [number, number]
 }) {
   const def = getModel(instance.modelId)
-  const selected = useStore((s) => s.selectedId === instance.id)
+  const selected = useStore((s) => !capture && s.selectedId === instance.id)
   const wallHeight = useStore((s) => s.wallHeight)
   const controls = useThree((s) => s.controls) as { enabled: boolean } | null
   const drag = useRef<DragState | null>(null)
@@ -154,7 +158,7 @@ export default function FurnitureItem({
   if (!def) return null
 
   const [footW, footD] = footprintOf(def, instance.params, 1)
-  let y = def.mount === 'ceiling' ? wallHeight : 0
+  let y = def.mount === 'ceiling' ? mountHeight ?? wallHeight : 0
   // The TV stands on its bench: the layout places both at the same spot — lift
   // the panel by the bench's Height param (renderer-side, instances carry no y).
   if (def.id === 'builtin:tv') {
@@ -190,6 +194,7 @@ export default function FurnitureItem({
 
   return (
     <group
+      name={`furniture:${instance.id}`}
       position={[instance.position[0], y, instance.position[1]]}
       rotation-y={instance.rotationY}
       scale={instance.scale}

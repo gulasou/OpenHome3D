@@ -175,6 +175,8 @@ export default function TopBar() {
           />
           <span className="cam-sep" />
           <DisplayMenu />
+          <button type="button" className="btn btn-ghost cam-btn" onClick={() => openModal({ kind: 'walk' })}>自由漫游 Walk</button>
+          <button type="button" className="btn btn-ghost cam-btn" onClick={() => openModal({ kind: 'tour' })}>全景漫游 360°</button>
           <span className="cam-sep" />
           <button
             type="button"

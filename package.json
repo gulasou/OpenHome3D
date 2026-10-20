@@ -49,7 +49,11 @@
     "smoke:pages": "npm run build:pages && node scripts/test-pages.mjs",
     "smoke:architecture": "tsx scripts/test-architecture-geometry.ts && tsx scripts/test-import-architecture.ts && node scripts/test-architectural-state.mjs && node scripts/test-precision-acceptance.mjs",
     "smoke:precision:ui": "node scripts/test-precision-ui.mjs",
-    "smoke:plan-furniture:ui": "node scripts/test-plan-furniture-ui.mjs"
+    "smoke:plan-furniture:ui": "node scripts/test-plan-furniture-ui.mjs",
+    "smoke:panorama": "node scripts/test-panorama.mjs",
+    "smoke:panorama:ui": "node scripts/test-panorama-ui.mjs",
+    "smoke:walk": "node scripts/test-walkthrough.mjs",
+    "smoke:walk:ui": "node scripts/test-walkthrough-ui.mjs"
   },
   "dependencies": {
     "@react-three/drei": "10.7.7",
