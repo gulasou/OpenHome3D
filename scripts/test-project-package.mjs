@@ -43,7 +43,7 @@ try {
     // Unreferenced browser assets must not travel with this project.
     await set('refphoto:unrelated:0', photo)
     s().setPlanImage(image)
-    s().setStructure({ wallHeight: 3.25, windows: false, cutawayWalls: false, floorSlab: false, doorLeaves: false, showFurniture: true })
+    s().setStructure({ wallHeight: 3.25, wallColor: '#6fa8dc', windows: false, cutawayWalls: false, floorSlab: false, doorLeaves: false, showFurniture: true })
     s().setProjection('perspective')
     s().setMoveGrid(0.1)
     return { image, bytes: blob.size, home: s().home, count: s().furniture.length, item: s().furniture.find(f => f.id === id), seed: s().seed }
@@ -65,6 +65,7 @@ try {
   assert.equal(packed.models.length, 1)
   assert.equal(packed.photos.length, 2, 'only referenced photos are included')
   assert.equal(packed.scene.planImageUrl, expected.image)
+  assert.equal(packed.scene.wallColor, '#6fa8dc')
 
   const targetContext = await browser.createBrowserContext()
   const target = await targetContext.newPage()
@@ -85,7 +86,7 @@ try {
     const { MODEL_BLOB_KEY } = await import('/src/three/runtime.ts')
     const item = s.furniture.find(f => f.label === 'Package chair')
     return { home: s.home, count: s.furniture.length, seed: s.seed, item, bytes: (await get(MODEL_BLOB_KEY(item.modelId))).size, image: s.planImageUrl, photos: (await keys()).filter(key => String(key).startsWith(`refphoto:${item.id}:`) || String(key).startsWith(`refphoto:${item.modelId}:`)).length,
-      settings: [s.wallHeight, s.windows, s.cutawayWalls, s.floorSlab, s.doorLeaves, s.projection, s.moveGrid], canUndo: s.canUndo }
+      settings: [s.wallHeight, s.windows, s.cutawayWalls, s.floorSlab, s.doorLeaves, s.projection, s.moveGrid, s.wallColor], canUndo: s.canUndo }
   })
   const restored = await inspect()
   assert.deepEqual(restored.home, expected.home)
@@ -93,7 +94,7 @@ try {
   assert.equal(restored.bytes, expected.bytes)
   assert.equal(restored.image, expected.image)
   assert.equal(restored.photos, 2)
-  assert.deepEqual(restored.settings, [3.25, false, false, false, false, 'perspective', 0.1])
+  assert.deepEqual(restored.settings, [3.25, false, false, false, false, 'perspective', 0.1, '#6fa8dc'])
   assert.deepEqual(restored.item.position, expected.item.position)
   assert.equal(restored.item.locked, true)
   assert.notEqual(restored.item.id, expected.item.id)
@@ -102,12 +103,15 @@ try {
   assert.equal(await target.evaluate(() => window.__store.getState().exportProject()), before, 'one undo restores the previous scene')
   assert.deepEqual(await target.evaluate(() => [window.__store.getState().projection, window.__store.getState().moveGrid]), beforeView, 'undo restores imported projection and grid')
   await target.evaluate(() => window.__store.getState().redo())
+  // Let the existing asynchronous image save finish before unloading its page.
+  await target.waitForFunction(async image => (await (await import('/src/lib/planImage.ts')).loadPlanImage()) === image, {}, expected.image)
   await target.reload({ waitUntil: 'networkidle0' })
   await target.waitForFunction(() => !!window.__store.getState().planImageUrl)
   assert.equal((await inspect()).image, expected.image, 'restored plan image survives reload')
+  assert.equal((await inspect()).settings.at(-1), '#6fa8dc', 'wall colour survives reload')
 
   // Invalid/missing resources fail before changing state or storing partial assets.
-  for (const mutate of [p => p.models = [], p => p.models[0].data = 'data:application/octet-stream;base64,YQ==', p => p.scene.home.openings[0].b = 'missing-room']) {
+  for (const mutate of [p => p.models = [], p => p.models[0].data = 'data:application/octet-stream;base64,YQ==', p => p.scene.home.openings[0].b = 'missing-room', p => p.scene.wallColor = null, p => p.scene.wallColor = '#xyzxyz']) {
     const bad = structuredClone(packed)
     mutate(bad)
     const outcome = await target.evaluate(async bad => {
@@ -130,6 +134,10 @@ try {
   await target.screenshot({ path: process.env.SHOT || '/tmp/openhome3d-project-restored.png' })
   assert.deepEqual(sourceErrors, [])
   assert.deepEqual(targetErrors, [])
+  const oldPackage = structuredClone(packed)
+  delete oldPackage.scene.wallColor
+  await target.evaluate(async data => (await import('/src/lib/projectPackage.ts')).importCompleteProject(JSON.stringify(data)), oldPackage)
+  assert.equal(await target.evaluate(() => window.__store.getState().wallColor), '#FFF3DC', 'older packages retain the original wall colour')
   // The legacy layout format remains accepted via the same Open flow.
   const legacy = join(dir, 'layout.json')
   await writeFile(legacy, before)

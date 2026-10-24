@@ -6,7 +6,10 @@ import { ROOM_TYPES } from '../gen/roomTypes'
 import { MODEL_BLOB_KEY } from '../three/runtime'
 import { loadPlanImage } from './planImage'
 import { uid } from './prng'
+import { isWallColor, SHELL } from '../models/palette'
+import { loadWallTexture, readWallTextureImage, rememberWallTexture, validTextureWidth, WALL_TEXTURE_PREFIX } from './wallTexture'
 import { architecturalFurnitureFits, canonicalArchitecturalHome } from '../gen/architecturalFurniture'
+import { resolveWallFurniture } from '../gen/wallMount'
 
 const FORMAT = 'home3d-cartoon'
 const VERSION = 1
@@ -15,7 +18,9 @@ interface PackedPhoto { owner: 'instance' | 'model'; id: string; index: number; 
 interface ProjectPackage {
   format: typeof FORMAT
   version: typeof VERSION
-  scene: Omit<CompleteProjectState, 'uploads'>
+  scene: Omit<CompleteProjectState, 'uploads' | 'wallTexture' | 'floorTexture'>
+  floorTexture?: { image: string; widthM: number } | null
+  wallTexture?: { image: string; widthM: number } | null
   models: PackedModel[]
   photos: PackedPhoto[]
 }
@@ -49,6 +54,8 @@ function sceneFields(s: ProjectPackage['scene']): ProjectPackage['scene'] {
   return {
     home: s.home, seed: s.seed, furniture: s.furniture, extras: s.extras,
     wallHeight: s.wallHeight, cutawayWalls: s.cutawayWalls, floorSlab: s.floorSlab,
+    wallColor: s.wallColor ?? SHELL.wall,
+    floorColor: s.floorColor ?? SHELL.floor,
     windows: s.windows, doorLeaves: s.doorLeaves, showFurniture: s.showFurniture,
     projection: s.projection, moveGrid: s.moveGrid, planImageUrl: s.planImageUrl,
   }
@@ -83,16 +90,22 @@ export async function exportCompleteProject(): Promise<string> {
   const planImageUrl = s.planImageKey ? s.planImageUrl ?? await loadPlanImage() ?? null : null
   requireValue(!s.planImageKey || planImageUrl, '户型原图缺失 Missing floor-plan image')
   const scene = sceneFields({ ...s, planImageUrl })
-  return JSON.stringify({ format: FORMAT, version: VERSION, scene, models, photos } satisfies ProjectPackage)
+  const wallTexture = s.wallTexture ? { image: (await loadWallTexture(s.wallTexture.key)).data, widthM: s.wallTexture.widthM } : null
+  const floorTexture = s.floorTexture ? { image: (await loadWallTexture(s.floorTexture.key)).data, widthM: s.floorTexture.widthM } : null
+  return JSON.stringify({ format: FORMAT, version: VERSION, scene, models, photos, wallTexture, floorTexture } satisfies ProjectPackage)
 }
 
 /** Reject incomplete packages before writing any assets or replacing the current scene. */
 function parsePackage(json: string): ProjectPackage {
   const p: ProjectPackage = JSON.parse(json)
   requireValue(p?.format === FORMAT && p.version === VERSION, 'unsupported format/version')
+  requireValue(p.floorTexture == null || typeof p.floorTexture === 'object' && validTextureWidth(p.floorTexture.widthM) && typeof p.floorTexture.image === 'string', 'floor texture')
+  requireValue(p.wallTexture == null || typeof p.wallTexture === 'object' && validTextureWidth(p.wallTexture.widthM) && typeof p.wallTexture.image === 'string', 'wall texture')
   const s = p.scene
   requireValue(s && text(s.seed) && finite(s.extras) && s.extras >= 0 && s.extras <= 100, 'scene settings')
   requireValue(positive(s.wallHeight) && positive(s.moveGrid) && ['isometric', 'perspective'].includes(s.projection), 'shell/camera settings')
+  requireValue(s.wallColor === undefined || isWallColor(s.wallColor), 'wall color')
+  requireValue(s.floorColor === undefined || isWallColor(s.floorColor), 'floor color')
   requireValue(['cutawayWalls', 'floorSlab', 'windows', 'doorLeaves', 'showFurniture'].every(key => typeof s[key as keyof typeof s] === 'boolean'), 'display settings')
   requireValue(s.planImageUrl === null || imageUrl(s.planImageUrl), 'floor-plan image')
   if (s.home?.architecture !== undefined) s.home = canonicalArchitecturalHome(s.home)
@@ -129,11 +142,12 @@ function parsePackage(json: string): ProjectPackage {
     requireValue(f.params && typeof f.params === 'object' && !Array.isArray(f.params) && Object.values(f.params).every(value => typeof value === 'boolean' || finite(value)), 'furniture parameters')
     requireValue(f.source === undefined || ['manual', 'generated'].includes(f.source), 'furniture source')
     requireValue((f.locked === undefined || typeof f.locked === 'boolean') && (f.decor === undefined || typeof f.decor === 'boolean'), 'furniture flags')
-    requireValue(architecturalFurnitureFits(s.home, f, p.models.find(model => model.def.id === f.modelId)?.def ?? getModel(f.modelId)), 'furniture outside usable floor')
+    requireValue(f.wallMount !== undefined || architecturalFurnitureFits(s.home, f, p.models.find(model => model.def.id === f.modelId)?.def ?? getModel(f.modelId)), 'furniture outside usable floor')
     instanceIds.add(f.id)
     usedModels.add(f.modelId)
   }
   const photoIds = new Set<string>()
+  s.furniture = resolveWallFurniture(s.home, s.furniture, s.wallHeight, p.models.map(m => m.def))
   for (const photo of p.photos) {
     requireValue(photo && (photo.owner === 'instance' ? instanceIds.has(photo.id) : photo.owner === 'model' && usedModels.has(photo.id)) && Number.isInteger(photo.index) && photo.index >= 0 && imageUrl(photo.data), 'reference photo')
     const key = `${photo.owner}:${photo.id}:${photo.index}`
@@ -146,9 +160,15 @@ function parsePackage(json: string): ProjectPackage {
 /** New asset/instance IDs keep existing browser resources and undo snapshots intact. */
 export async function importCompleteProject(json: string): Promise<void> {
   const p = parsePackage(json)
+  const textureImage = p.wallTexture ? await readWallTextureImage(p.wallTexture.image) : null
+  const floorImage = p.floorTexture ? await readWallTextureImage(p.floorTexture.image) : null
+  const floorTexture = p.floorTexture ? { key: `${WALL_TEXTURE_PREFIX}${uid()}`, widthM: p.floorTexture.widthM } : null
+  const wallTexture = p.wallTexture ? { key: `${WALL_TEXTURE_PREFIX}${uid()}`, widthM: p.wallTexture.widthM } : null
   const modelIds = new Map(p.models.map(model => [model.def.id, `upload:${uid()}`]))
   const instanceIds = new Map(p.scene.furniture.map(f => [f.id, uid()]))
-  const entries: [IDBValidKey, Blob][] = []
+  const entries: [IDBValidKey, Blob | string][] = []
+  if (floorTexture && floorImage) entries.push([floorTexture.key, floorImage.data])
+  if (wallTexture && textureImage) entries.push([wallTexture.key, textureImage.data])
   const uploads: ModelDef[] = []
   for (const model of p.models) {
     const id = modelIds.get(model.def.id)!
@@ -175,6 +195,8 @@ export async function importCompleteProject(json: string): Promise<void> {
     }
   }
   await setMany(entries) // One IDB transaction; failure leaves the current project intact.
+  if (wallTexture && textureImage) rememberWallTexture(wallTexture.key, textureImage)
+  if (floorTexture && floorImage) rememberWallTexture(floorTexture.key, floorImage)
   const furniture = p.scene.furniture.map(f => ({ ...f, id: instanceIds.get(f.id)!, modelId: modelIds.get(f.modelId) ?? f.modelId }))
-  useStore.getState().restoreCompleteProject({ ...sceneFields(p.scene), furniture, uploads })
+  useStore.getState().restoreCompleteProject({ ...sceneFields(p.scene), wallTexture, floorTexture, furniture, uploads })
 }

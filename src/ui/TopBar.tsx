@@ -5,6 +5,8 @@ import { useStore } from '../state/store'
 import { useUI } from './uiStore'
 import { Checkbox, IconButton } from './components'
 import EditHistory from './EditHistory'
+import { SHELL } from '../models/palette'
+import WallTextureControl from './WallTextureControl'
 
 const S = {
   fill: 'none',
@@ -66,7 +68,7 @@ function ImageIcon() {
   )
 }
 
-/** 显示 Display popover: the five structure/visibility toggles, straight onto setStructure. */
+/** 显示 Display popover: shell colour and visibility, straight onto setStructure. */
 function DisplayMenu() {
   const [open, setOpen] = useState(false)
   const cutawayWalls = useStore((s) => s.cutawayWalls)
@@ -74,6 +76,8 @@ function DisplayMenu() {
   const floorSlab = useStore((s) => s.floorSlab)
   const doorLeaves = useStore((s) => s.doorLeaves)
   const showFurniture = useStore((s) => s.showFurniture)
+  const wallColor = useStore((s) => s.wallColor)
+  const floorColor = useStore((s) => s.floorColor)
   const setStructure = useStore((s) => s.setStructure)
 
   useEffect(() => {
@@ -82,7 +86,7 @@ function DisplayMenu() {
       if (e.key === 'Escape') setOpen(false)
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey); useStore.getState().endEdit() }
   }, [open])
 
   return (
@@ -99,6 +103,22 @@ function DisplayMenu() {
         <>
           <div className="display-backdrop" onClick={() => setOpen(false)} />
           <div className="display-pop">
+            <label className="wall-color-control">
+              墙体颜色 Wall color
+              <input type="color" aria-label="墙体颜色 Wall color" value={wallColor}
+                onFocus={() => useStore.getState().beginEdit()} onBlur={() => useStore.getState().endEdit()}
+                onChange={e => setStructure({ wallColor: e.target.value })} />
+            </label>
+            <button type="button" className="btn btn-ghost wall-color-reset" onClick={() => setStructure({ wallColor: SHELL.wall })}>恢复默认墙色 Reset</button>
+            <WallTextureControl />
+            <label className="wall-color-control">
+              地板颜色 Floor color
+              <input type="color" aria-label="地板颜色 Floor color" value={floorColor}
+                onFocus={() => useStore.getState().beginEdit()} onBlur={() => useStore.getState().endEdit()}
+                onChange={e => setStructure({ floorColor: e.target.value })} />
+            </label>
+            <button type="button" className="btn btn-ghost wall-color-reset" onClick={() => setStructure({ floorColor: SHELL.floor })}>恢复默认地板色 Reset floor</button>
+            <WallTextureControl floor />
             <Checkbox
               label="剖切墙体 Cutaway"
               checked={cutawayWalls}

@@ -78,14 +78,14 @@ export default function ProjectFiles() {
             <strong>打开{pending.complete ? '完整工程' : '布局文件'} Open {pending.complete ? 'project' : 'layout'}</strong>
             <p className="caption" style={{ overflowWrap: 'anywhere' }}>{pending.name}</p>
             <p>将替换当前方案，可撤销。<br />Replace the current plan. Undo is available.</p>
-            {!pending.complete && <p className="caption">布局文件不包含上传模型和图片。<br />Layout files do not include uploads or images.</p>}
+            {!pending.complete && <p className="caption">布局文件不包含上传模型、图片和墙面/地板贴图，将恢复文件中的墙色与地板颜色。<br />Layout files omit uploads, images and wall/floor textures.</p>}
             <div className="btn-row">
               <PrimaryButton onClick={() => void open()}>确认打开 Open file</PrimaryButton>
               <GhostButton onClick={() => setPending(null)}>取消 Cancel</GhostButton>
             </div>
           </> : <>
             <strong>仅导出布局 Export layout only</strong>
-            <p>将省略 {omittedUploads} 件上传家具，以及图片、墙高和显示设置。<br />Omits {omittedUploads} uploaded items, images, wall height and display settings.</p>
+            <p>将省略 {omittedUploads} 件上传家具，以及图片、墙面/地板贴图、墙高和显示设置；墙色与地板颜色仍会保存。<br />Omits {omittedUploads} uploaded items, images, wall/floor textures, wall height and display settings; wall and floor colours are saved.</p>
             <p className="caption">完整保存请使用「保存工程」。<br />Use Save for a complete project.</p>
             <div className="btn-row">
               <PrimaryButton onClick={() => {

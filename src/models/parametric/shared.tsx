@@ -11,6 +11,7 @@ export const SELECT_EDGE = '#2f6bff'
 
 /** Props of every parametric furniture component. */
 export interface ParametricProps {
+  wallMounted?: boolean
   params: Record<string, number | boolean>
   selected?: boolean
 }

@@ -177,6 +177,56 @@ check('Wall foundations bridge inner-face rooms and door thresholds without fill
   const boundaryWalls = lShape.map((start, i): ArchitecturalWall => ({ ...wall, id: `l${i}`, start, end: lShape[(i + 1) % lShape.length] }))
   assert.ok(architecturalFloorPieces([space('L', lShape)], boundaryWalls).every(piece => !pointInPolygon([2, 2], piece)))
 })
+check('Small traced floor seams close at rooms and walls without covering real gaps or voids', () => {
+  const space = (id: string, polygon: PlanPoint[], kind: ArchitecturalSpace['kind'] = 'room'): ArchitecturalSpace => ({ id, name: id, type: 'living', kind, levelId: 'l', polygon })
+  for (const angle of [0, Math.PI / 4]) {
+    const rotate = ([x, z]: PlanPoint): PlanPoint => [x * Math.cos(angle) - z * Math.sin(angle), x * Math.sin(angle) + z * Math.cos(angle)]
+    const rooms = [space('left', rectangle(0, 0, 2, 4).map(rotate)), space('right', rectangle(2.24, 0, 2, 4).map(rotate).reverse())]
+    const middle: ArchitecturalWall = { ...wall, start: rotate([2.12, 0]), end: rotate([2.12, 4]) }
+    const before = JSON.stringify({ rooms, middle })
+    const floor = architecturalFloorPieces(rooms, [middle], 0.02)
+    near(area(floor), 16.96)
+    for (const x of [2.01, 2.12, 2.23]) assert.ok(floor.some(piece => pointInPolygon(rotate([x, 2]), piece)), 'door threshold and both wall edges have floor')
+    assert.equal(JSON.stringify({ rooms, middle }), before, 'seam repair does not change traced structure')
+    const hole = space('void', rectangle(1.9, 1, 0.5, 2).map(rotate), 'void')
+    const cut = architecturalFloorPieces([...rooms, hole], [middle], 0.02)
+    near(area(cut), 15.96)
+    assert.ok(cut.every(piece => !pointInPolygon(rotate([2.01, 2]), piece)), 'void wins over seam repair')
+  }
+  const rooms = [space('a', rectangle(0, 0, 2, 4)), space('b', rectangle(2.03, 1, 2, 2))]
+  const joined = architecturalFloorPieces(rooms, [], 0.02)
+  near(area(joined), 12.06)
+  assert.ok(joined.some(piece => pointInPolygon([2.015, 2], piece)), 'open room junction has continuous floor')
+  assert.ok(joined.every(piece => !pointInPolygon([2.015, 0.5], piece)), 'exterior notch remains empty')
+  near(area(architecturalFloorPieces(rooms, [], 0.01)), 12)
+  near(area(architecturalFloorPieces([rooms[0], space('far', rectangle(2.1, 0, 2, 4))], [], 0.2)), 16)
+  near(area(architecturalFloorPieces([rooms[0], space('taper', [[2, 0], [4, 0], [4, 4], [2.04, 4]])], [], 0.02)), 16)
+  const stair: ArchitecturalSpace = { ...space('down', rectangle(1.9, 1, 0.5, 2), 'stair'), stair: { connection: 'down' } }
+  assert.ok(architecturalFloorPieces([...rooms, stair], [], 0.02).every(piece => !pointInPolygon([2.015, 2], piece)), 'downstairs opening is not patched')
+})
+check('Complete floor fills untraced interior inside exterior walls and preserves concave boundaries', () => {
+  const space = (id: string, polygon: PlanPoint[], kind: ArchitecturalSpace['kind'] = 'room'): ArchitecturalSpace => ({ id, name: id, type: 'living', kind, levelId: 'l', polygon })
+  for (const angle of [0, Math.PI / 4]) {
+    const rotate = ([x, z]: PlanPoint): PlanPoint => [x * Math.cos(angle) - z * Math.sin(angle), x * Math.sin(angle) + z * Math.cos(angle)]
+    const outline = rectangle(0, 0, 6, 4).map(rotate)
+    const walls = outline.map((start, i): ArchitecturalWall => ({ ...wall, id: `edge${i}`, start, end: outline[(i + 1) % outline.length] }))
+    const rooms = [space('left', rectangle(0.1, 0.1, 2, 3.8).map(rotate)), space('right', rectangle(3.9, 0.1, 2, 3.8).map(rotate))]
+    const floor = architecturalFloorPieces(rooms, walls)
+    near(area(floor), 6.2 * 4.2)
+    assert.ok(floor.some(piece => pointInPolygon(rotate([3, 2]), piece)), 'wide missing corridor is filled without changing room polygons')
+    const hole = space('void', rectangle(2.5, 1, 1, 1).map(rotate), 'void')
+    const down: ArchitecturalSpace = { ...space('down', rectangle(2.5, 2, 1, 1).map(rotate), 'stair'), stair: { connection: 'down' } }
+    const cut = architecturalFloorPieces([...rooms, hole, down], walls)
+    near(area(cut), 6.2 * 4.2 - 2)
+    assert.ok(cut.every(piece => !pointInPolygon(rotate([3, 1.5]), piece) && !pointInPolygon(rotate([3, 2.5]), piece)))
+    assert.ok(floor.every(piece => !pointInPolygon(rotate([6.2, 2]), piece)), 'floor stays within the exterior wall footprint')
+  }
+  const boundaryWalls = lShape.map((start, i): ArchitecturalWall => ({ ...wall, id: `l${i}`, start, end: lShape[(i + 1) % lShape.length] }))
+  const floor = architecturalFloorPieces([space('partial', rectangle(0.2, 0.2, 0.5, 0.5))], boundaryWalls)
+  assert.ok(floor.some(piece => pointInPolygon([0.5, 3], piece)), 'untraced interior of an L plan is filled')
+  assert.ok(floor.every(piece => !pointInPolygon([2, 2], piece)), 'exterior concave notch remains empty')
+  near(area(floor), 8.64)
+})
 check('Raised ledge is excluded from floor union even when a room overlaps it', () => {
   const room: ArchitecturalSpace = { id: 'room', name: 'Room', type: 'bedroom', levelId: 'l', kind: 'room', polygon: rectangle(0, 0, 4, 4) }
   const ledge: ArchitecturalSpace = { ...room, id: 'ledge', kind: 'ledge', surfaceHeight: 0.65, polygon: rectangle(0, 3, 4, 1.5) }

@@ -1,6 +1,7 @@
 import type { HomeDef } from '../state/home'
 import type { PlanPoint } from '../state/architecture'
 import { footprintOf, getModel, type FurnitureInstance } from '../models/registry'
+import { blocksEye, furnitureSize } from '../gen/wallMount'
 import { clipPolygonHalfPlane, floorPieces, footprintPolygon, pointInPolygon, polygonBoundarySegments, splitWallSolid, wallFootprint, wallLength } from '../gen/architectureGeometry'
 import { clampedDoorways, deriveWalls, WALL_T } from '../gen/walls'
 import { tourRooms } from './panorama'
@@ -87,9 +88,10 @@ export function createWalkMap(home: HomeDef, furniture: FurnitureInstance[], wal
     }
   }
   for (const item of furniture) {
+    if (!blocksEye(item)) continue
     const owner = rooms.find(r => r.room.id === item.roomId)?.room, model = getModel(item.modelId)
     if (!owner || !model || model.mount === 'ceiling' || model.id === 'builtin:rug' || (model.height ?? Infinity) <= .05) continue
-    const [w, d] = footprintOf(model, item.params, item.scale)
+    const [w, d] = item.wallMount ? [furnitureSize(item)[0], furnitureSize(item)[2]] : footprintOf(model, item.params, item.scale)
     obstacles.push(footprintPolygon([owner.rect.x + item.position[0], owner.rect.z + item.position[1]], w, d, item.rotationY))
   }
   const covered: PlanPoint[][] = []

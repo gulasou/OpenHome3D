@@ -8,6 +8,9 @@ import { clampedDoorways, deriveWalls, WALL_T, type WallSegment } from '../gen/w
 import { EDGE } from '../models/parametric/shared'
 import { SHELL } from '../models/palette'
 import { toonGradientMap } from '../lib/toon'
+import { WallMaterial } from './WallTexture'
+import { wallTextureUV } from './wallTextureUV'
+import { useWallMountDraft } from '../state/wallMountDraft'
 
 const SILL = 0.55
 const WIN_TOP = 2.4
@@ -21,16 +24,26 @@ function WallMesh({
   args,
   position,
   color = SHELL.wall,
+  wall = false,
+  floor = false,
 }: {
   geometry?: THREE.BufferGeometry
   args?: [number, number, number]
   position: [number, number, number]
   color?: string
+  wall?: boolean
+  floor?: boolean
 }) {
+  const [w, h, d] = args ?? [], [x, y, z] = position
+  const box = useMemo(() => {
+    if (w === undefined || h === undefined || d === undefined) return undefined
+    const result = new THREE.BoxGeometry(w, h, d)
+    return wall || floor ? wallTextureUV(result, [x, y, z]) : result
+  }, [w, h, d, wall, floor, x, y, z])
+  useEffect(() => () => box?.dispose(), [box])
   return (
-    <mesh castShadow receiveShadow geometry={geometry} position={position}>
-      {args ? <boxGeometry args={args} /> : null}
-      <meshToonMaterial color={color} gradientMap={toonGradientMap()} />
+    <mesh castShadow receiveShadow geometry={geometry ?? box} position={position}>
+      {wall || floor ? <WallMaterial color={color} floor={floor} /> : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
       <Edges threshold={20} lineWidth={1} color={EDGE} />
     </mesh>
   )
@@ -90,11 +103,13 @@ function segmentGeometry(
   }
   const g = new THREE.ExtrudeGeometry(s, { depth: WALL_T, bevelEnabled: false })
   g.translate(0, 0, -WALL_T / 2)
-  return g
+  const ux = (seg.to[0] - seg.from[0]) / L, uz = (seg.to[1] - seg.from[1]) / L
+  return wallTextureUV(g, [seg.from[0] * ux + seg.from[1] * uz, 0, 0])
 }
 
 /** Per-room partition (interior half-wall, or full wall with a doorway gap). */
 function Partition({ room, wallHeight }: { room: RoomDef; wallHeight: number }) {
+  const wallColor = useStore(s => s.wallColor)
   const { w, d } = room.rect
   const partitionHeight = room.partitionHeight
   const partLen = w * 0.4
@@ -106,14 +121,20 @@ function Partition({ room, wallHeight }: { room: RoomDef; wallHeight: number }) 
       {fullPartition ? (
         <>
           <WallMesh
+            wall
+            color={wallColor}
             args={[partLen - 0.8 - 0.12, partitionHeight, WALL_T]}
             position={[partX0 + (partLen - 0.8 - 0.12) / 2, partitionHeight / 2, 0]}
           />
           <WallMesh
+            wall
+            color={wallColor}
             args={[0.12, partitionHeight, WALL_T]}
             position={[partX0 + partLen - 0.06, partitionHeight / 2, 0]}
           />
           <WallMesh
+            wall
+            color={wallColor}
             args={[0.8 + 0.12, partitionHeight - DOOR_H, WALL_T]}
             position={[
               partX0 + partLen - (0.8 + 0.12) / 2,
@@ -124,6 +145,8 @@ function Partition({ room, wallHeight }: { room: RoomDef; wallHeight: number }) 
         </>
       ) : (
         <WallMesh
+          wall
+          color={wallColor}
           args={[partLen, partitionHeight, WALL_T]}
           position={[partX0 + partLen / 2, partitionHeight / 2, 0]}
         />
@@ -141,7 +164,10 @@ function Partition({ room, wallHeight }: { room: RoomDef; wallHeight: number }) 
 export default function Home({ capture = false, walking = false }: { capture?: boolean; walking?: boolean }) {
   const home = useStore((s) => s.home)
   const wallHeight = useStore((s) => s.wallHeight)
+  const wallColor = useStore((s) => s.wallColor)
+  const floorColor = useStore((s) => s.floorColor)
   const cutawayWalls = useStore((s) => s.cutawayWalls)
+  const mounting = useWallMountDraft(s => !!s.target)
   const floorSlab = useStore((s) => s.floorSlab)
   const windowsOn = useStore((s) => s.windows)
   const doorLeaves = useStore((s) => s.doorLeaves)
@@ -183,7 +209,7 @@ export default function Home({ capture = false, walking = false }: { capture?: b
     camera.getWorldDirection(camDir.current)
     wallRefs.current.forEach(({ obj, n }) => {
       // outward normal opposing the view direction → wall stands in front of the camera
-      obj.visible = capture || !cutawayWalls || n.dot(camDir.current) >= -0.05
+      obj.visible = capture || mounting || !cutawayWalls || n.dot(camDir.current) >= -0.05
     })
   })
 
@@ -192,7 +218,8 @@ export default function Home({ capture = false, walking = false }: { capture?: b
       {/* floor: one overhanging slab over the home AABB, or a thin plate per room */}
       {floorSlab ? (
         <WallMesh
-          color={SHELL.floor}
+          color={floorColor}
+          floor
           args={[
             aabb.w + 2 * WALL_T + 2 * SLAB_OVERHANG,
             SLAB_H,
@@ -204,7 +231,8 @@ export default function Home({ capture = false, walking = false }: { capture?: b
         home.rooms.map((r) => (
           <WallMesh
             key={r.id}
-            color={SHELL.floor}
+            color={floorColor}
+            floor
             args={[r.rect.w, 0.02, r.rect.d]}
             position={[r.rect.x, -0.01, r.rect.z]}
           />
@@ -232,7 +260,7 @@ export default function Home({ capture = false, walking = false }: { capture?: b
             position={[px, 0, pz]}
             rotation-y={rotY}
           >
-            <WallMesh geometry={geoms[i]} position={[0, 0, 0]} />
+            <WallMesh wall geometry={geoms[i]} position={[0, 0, 0]} color={wallColor} />
 
             {/* door leaves, hinged at the gap start (kind 'open' has no leaf) */}
             {!walking && (capture || doorLeaves) &&

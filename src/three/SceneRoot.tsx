@@ -15,6 +15,9 @@ import Effects from './Effects'
 import { usePanoramaCapture } from './panoramaState'
 import PanoramaCeilings from './PanoramaCeilings'
 import PanoramaAssets from './PanoramaAssets'
+import { WallTextureProvider } from './WallTexture'
+import WallMountEditor from './WallMountEditor'
+import { useWallMountDraft } from '../state/wallMountDraft'
 import { emitSceneReady, emitZoomPct, setRootState } from './runtime'
 
 /** Scratch vector for the perspective zoom reference point (home AABB center). */
@@ -75,6 +78,7 @@ function useKeyboardShortcuts() {
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
       if (document.querySelector('[data-modal]')) return
       const s = useStore.getState()
+      if (useWallMountDraft.getState().target) return
       if (e.key === 'Escape') {
         s.select(null)
         s.selectOpening(null)
@@ -140,6 +144,7 @@ export default function SceneRoot() {
   const showFurniture = useStore((s) => s.showFurniture)
   const panMode = useUI((s) => s.panMode)
   const planTab = useStore((s) => s.planTab)
+  const mounting = useWallMountDraft(s => !!s.target)
   useKeyboardShortcuts()
 
   // Guard: a click after an orbit/drag (>5 px travel) is not a deselect.
@@ -166,6 +171,7 @@ export default function SceneRoot() {
       resize={{ debounce: 75 }}
       onCreated={setRootState}
       onPointerMissed={(e) => {
+        if (useWallMountDraft.getState().target) return
         const d = downPos.current
         if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return
         useStore.getState().select(null)
@@ -173,6 +179,8 @@ export default function SceneRoot() {
     >
       <CameraRig />
       <Lights levelId={captureLevel ?? undefined}/>
+      <WallTextureProvider>
+      <WallTextureProvider floor>
       <PanoramaAssets key={captureLevel ?? 'editor'} active={capture}>
       <group name={capture ? `panorama-level:${captureLevel}` : 'editor-level'}>
       {architecture && levelId ? <ArchitecturalHome plan={architecture} levelId={levelId} capture={capture} walking={walking}/> : <Home capture={capture} walking={walking}/>}
@@ -195,8 +203,11 @@ export default function SceneRoot() {
         ))}
       </group>
       </PanoramaAssets>
+      </WallTextureProvider>
+      </WallTextureProvider>
       <group visible={!capture}>
-        {planTab === 'home' && !architecture && <HomeEditor />}
+        {planTab === 'home' && !architecture && !mounting && <HomeEditor />}
+        {!capture && <WallMountEditor />}
       </group>
       {!capture && <Effects />}
       <ZoomProbe />

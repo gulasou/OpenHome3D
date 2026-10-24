@@ -5,6 +5,7 @@ import { clamp } from '../lib/geom'
 import { generateLayout } from './layout'
 import { footprintPolygon, polygonContainsFootprint, wallFootprint, wallLength } from './architectureGeometry'
 import { architectureToHome } from './importArchitecture'
+import { mountPose } from './wallMount'
 
 const allowsFurniture = (kind: ArchitecturalPlan['spaces'][number]['kind']) => kind === 'room' || kind === 'balcony'
 
@@ -17,18 +18,19 @@ export function canonicalArchitecturalHome(home: HomeDef): HomeDef {
   }) }
 }
 
-/** Floor obstacles also include the circulation on both sides of non-window openings. */
+/** Reserve door clearance only on the hinged leaf's swing side. */
 export function architecturalObstacles(plan: ArchitecturalPlan, levelId: string): PlanPoint[][] {
   const walls = plan.walls.filter(wall => wall.levelId === levelId)
   const obstacles = walls.map(wall => wallFootprint(wall, walls))
   for (const opening of plan.openings) {
-    if (opening.kind === 'window') continue
+    if (opening.kind !== 'door' || opening.operation !== 'hinged') continue
     const wall = walls.find(w => w.id === opening.wallId)
     if (!wall) continue
     const length = wallLength(wall), dx = (wall.end[0] - wall.start[0]) / length, dz = (wall.end[1] - wall.start[1]) / length
-    const center: PlanPoint = [wall.start[0] + dx * opening.offset, wall.start[1] + dz * opening.offset]
-    const clearance = opening.operation === 'hinged' ? opening.width : 0.6
-    obstacles.push(footprintPolygon(center, opening.width + 0.1, wall.thickness + 2 * clearance, -Math.atan2(dz, dx)))
+    const clearance = opening.width
+    const center: PlanPoint = [wall.start[0] + dx * opening.offset - dz * opening.swing * clearance / 2,
+      wall.start[1] + dz * opening.offset + dx * opening.swing * clearance / 2]
+    obstacles.push(footprintPolygon(center, opening.width, clearance, -Math.atan2(dz, dx)))
   }
   return [...obstacles, ...plan.spaces.filter(space => space.levelId === levelId && !allowsFurniture(space.kind)).map(space => space.polygon)]
 }
@@ -37,6 +39,7 @@ export function architecturalObstacles(plan: ArchitecturalPlan, levelId: string)
 export function architecturalFurnitureFits(home: HomeDef, item: FurnitureInstance, def = getModel(item.modelId)): boolean {
   const plan = home.architecture
   if (!plan) return true
+  if (item.wallMount !== undefined) return !!mountPose(home, item, 3)
   const space = plan.spaces.find(s => s.id === item.roomId)
   const room = home.rooms.find(r => r.id === item.roomId)
   if (!def || !room || !space || !allowsFurniture(space.kind)) return false

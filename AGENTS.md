@@ -30,6 +30,7 @@
 - `exportProject/importProject` 保留轻量布局 JSON v1 兼容，UI「仅布局」明确省略范围；工程保存/打开通过 `src/lib/projectPackage.ts`，不要混用两个格式。
 - `.home3d` 为自包含 JSON：`format:'home3d-cartoon',version:1,scene,models,photos`。scene 保存全部当前布局和壳体/投影/网格/原图，models/photos 只打包实际引用资源；不包含 AI 历史、未用上传库、相机姿态或撤销栈。
 - 完整包先校验几何、引用和全部资源，再用一个 IDB `setMany` 事务写入。导入上传模型和家具 ID 全部重分配；上传模型级照片保留在新 modelId，公共模型级照片转为实例照片，避免覆盖其他方案。`restoreCompleteProject` 单次更新场景并合并上传库，保留原资源以支持撤销。文件字段要白名单选择，不能让任意 JSON 属性覆盖 store 方法。
+- 墙面贴图状态仅保存 `wallTexture:{key,widthM}|null`，不可将图片写入 localStorage；图片不可变并保留供撤销引用。完整包的可选顶层 `wallTexture:{image,widthM}` 内嵌经校验的 JPEG，缺省为空；轻量布局不含贴图，导入时清空。墙体米制 UV 与共享纹理见 `wallTextureUV` / `WallTextureProvider`，全景和漫游需等待贴图就绪。
 
 IndexedDB 键约定：
 
@@ -39,6 +40,9 @@ IndexedDB 键约定：
 | `refphoto:<instanceId|modelId>:<n>` | 家具参考照片 |
 | `render:index`、`render:<id>` | AI 历史索引与 RenderRecord（结果/输入/提示词/参考图）；兼容旧字符串图片 |
 | `plan:image` | 最近导入的户型原图 dataURL，存取在 `src/lib/planImage.ts` |
+| `wall-texture:<uuid>` | 最长边不超过 2048 像素的不透明 JPEG dataURL，存取在 `src/lib/wallTexture.ts` |
+
+地板复用上述图片存储与处理，独立使用 `floorTexture:{key,widthM}|null` 状态、撤销记录及工程包顶层 `floorTexture:{image,widthM}`；旧包/轻量布局导入清空贴图。地板 UV 使用世界 X/Z 米制坐标，墙面/地板各自共享纹理并释放 GPU 资源，采集等待两者就绪。
 
 ## 布局与结构
 

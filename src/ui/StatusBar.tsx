@@ -123,12 +123,12 @@ export default function StatusBar() {
               {inst.label} · {instRoomName.toUpperCase()}
             </span>
             <div className="pill-btns">
-              <IconButton title="左转 15° Rotate left" onClick={() => rotate(-1)}>
+              {!inst.wallMount && <><IconButton title="左转 15° Rotate left" onClick={() => rotate(-1)}>
                 <RotateLeftIcon />
               </IconButton>
               <IconButton title="右转 15° Rotate right" onClick={() => rotate(1)}>
                 <RotateRightIcon />
-              </IconButton>
+              </IconButton></>}
               <IconButton title="复制 Duplicate" onClick={() => duplicateFurniture(inst.id)}>
                 <DuplicateIcon />
               </IconButton>
@@ -141,7 +141,7 @@ export default function StatusBar() {
             </div>
           </div>
           <span className="status-hint">
-            拖拽移动 drag · 方向键微调 arrows · A/E 旋转 · 右键平移 right-drag · Alt = 脱离网格 off-grid
+            {inst.wallMount ? '沿墙拖动 · 侧栏调整离地高度 · 重新选墙可改变朝向' : '拖拽移动 drag · 方向键微调 arrows · A/E 旋转 · 右键平移 right-drag · Alt = 脱离网格 off-grid'}
           </span>
         </>
       )}

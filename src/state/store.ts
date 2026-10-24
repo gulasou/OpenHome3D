@@ -25,12 +25,18 @@ import {
   removeUpload as unregisterUpload,
   type FurnitureInstance,
   type ModelDef,
+  type WallMount,
 } from '../models/registry'
 import { deletePlanImage, loadPlanImage, PLAN_IMAGE_KEY, savePlanImage } from '../lib/planImage'
 import { createHistory } from './history'
+import { isWallColor, SHELL } from '../models/palette'
+import { validWallTexture, type WallTextureRef } from '../lib/wallTexture'
 import type { ArchitecturalPlan } from './architecture'
 import { validateArchitecture } from '../gen/importArchitecture'
 import { architecturalFurnitureFits, canonicalArchitecturalHome, findArchitecturalPosition, generateArchitecturalRoom, importArchitecturalFurniture, validateFurnitureDraft } from '../gen/architecturalFurniture'
+import { canWallMount, furnitureSize, furnitureOverlaps, mountPose, mountSurfaces, mountAt, resolveWallFurniture, roomPolygon } from '../gen/wallMount'
+import { footprintPolygon, polygonContainsPolygon } from '../gen/architectureGeometry'
+import { useWallMountDraft } from './wallMountDraft'
 
 export type PlanTab = 'home' | 'room'
 export type Projection = 'isometric' | 'perspective'
@@ -38,6 +44,8 @@ export type Projection = 'isometric' | 'perspective'
 /** Global shell settings updatable via setStructure (partition height is per-room now). */
 export interface StructureSettings {
   wallHeight: number
+  wallColor: string
+  floorColor: string
   cutawayWalls: boolean
   floorSlab: boolean
   windows: boolean
@@ -53,6 +61,8 @@ export interface StructureSettings {
  * (activeRoomId falls back to rooms[0] on rehydrate).
  */
 export interface CompleteProjectState extends StructureSettings {
+  floorTexture: WallTextureRef | null
+  wallTexture: WallTextureRef | null
   home: HomeDef
   seed: string
   extras: number
@@ -64,6 +74,10 @@ export interface CompleteProjectState extends StructureSettings {
 }
 
 export interface HGState extends StructureSettings {
+  floorTexture: WallTextureRef | null
+  setFloorTexture: (texture: WallTextureRef | null) => void
+  wallTexture: WallTextureRef | null
+  setWallTexture: (texture: WallTextureRef | null) => void
   planTab: PlanTab
   home: HomeDef
   seed: string
@@ -127,6 +141,8 @@ export interface HGState extends StructureSettings {
   addFurniture: (modelId: string, at?: [number, number]) => void
   removeFurniture: (id: string) => void
   duplicateFurniture: (id: string) => void
+  mountFurniture: (id: string, mount: WallMount, copy?: boolean) => boolean
+  unmountFurniture: (id: string) => boolean
   swapModel: (id: string, newModelId: string) => void
   moveFurniture: (id: string, x: number, z: number) => void
   rotateFurniture: (id: string, rotationY: number) => void
@@ -171,7 +187,7 @@ function layoutForRoom(
 
 /** User/legacy work survives regeneration. Only untouched automatic pieces are replaceable. */
 function isPreserved(f: FurnitureInstance): boolean {
-  return f.source !== 'generated' || !!f.locked
+  return !!f.wallMount || f.source !== 'generated' || !!f.locked
 }
 
 function regenRoom(s: HGState, room: RoomDef, home: HomeDef = s.home): FurnitureInstance[] {
@@ -211,7 +227,7 @@ function clampedPosition(
 /** Keep an instance's current position inside its room after its geometry changes. */
 function reclampInstance(inst: FurnitureInstance, home: HomeDef): FurnitureInstance {
   const room = roomById(home, inst.roomId)
-  if (!room || home.architecture) return inst
+  if (!room || home.architecture || inst.wallMount) return inst
   return {
     ...inst,
     position: clampedPosition(
@@ -264,9 +280,13 @@ const init = initialLayoutState()
 
 /** Persisted slice (partialize result). */
 type Persisted = {
+  floorTexture: WallTextureRef | null
+  wallTexture: WallTextureRef | null
   home: HomeDef
   seed: string
   wallHeight: number
+  wallColor: string
+  floorColor: string
   cutawayWalls: boolean
   floorSlab: boolean
   windows: boolean
@@ -281,7 +301,7 @@ type Persisted = {
 }
 
 const EDIT_KEYS = [
-  'home', 'seed', 'furniture', 'extras', 'wallHeight', 'cutawayWalls',
+  'home', 'seed', 'furniture', 'extras', 'wallHeight', 'wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'cutawayWalls',
   'floorSlab', 'windows', 'doorLeaves', 'showFurniture', 'planImageUrl', 'planImageKey',
 ] as const
 const SNAPSHOT_KEYS = [...EDIT_KEYS, 'activeRoomId', 'selectedId', 'selectedOpeningId'] as const
@@ -310,6 +330,16 @@ export const useStore = create<HGState>()(
       const set = (patch: Partial<HGState>, includeView = false) => {
         const before = get()
         const nextHome = patch.home ?? before.home
+        if (patch.home || patch.furniture || patch.wallHeight !== undefined) {
+          try {
+            const source = patch.furniture ?? before.furniture
+            const furniture = resolveWallFurniture(nextHome, source, patch.wallHeight ?? before.wallHeight)
+            if (furniture !== source) patch = { ...patch, furniture }
+          } catch (error) {
+            rawSet({ structureNotice: error instanceof Error ? error.message : '壁挂家具位置无效' })
+            return false
+          }
+        }
         if (nextHome.architecture && patch.furniture) {
           let rejected = 0
           const furniture = patch.furniture.flatMap(item => {
@@ -330,6 +360,7 @@ export const useStore = create<HGState>()(
         }
         rawSet({ ...patch, ...history.flags() })
         persistPlanImage(before, after)
+        return true
       }
       const blockRectangleEdit = () => {
         if (!get().home.architecture) return false
@@ -351,6 +382,22 @@ export const useStore = create<HGState>()(
         seed: init.seed,
         activeRoomId: init.home.rooms[0].id,
         wallHeight: init.wallHeight,
+        wallColor: SHELL.wall,
+        floorColor: SHELL.floor,
+        floorTexture: null,
+        setFloorTexture: (texture) => {
+          if (texture !== null && !validWallTexture(texture)) return
+          const previous = get().floorTexture
+          if (previous?.key === texture?.key && previous?.widthM === texture?.widthM) return
+          set({ floorTexture: texture ? { key: texture.key, widthM: texture.widthM } : null })
+        },
+        wallTexture: null,
+        setWallTexture: (texture) => {
+          if (texture !== null && !validWallTexture(texture)) return
+          const previous = get().wallTexture
+          if (previous?.key === texture?.key && previous?.widthM === texture?.widthM) return
+          set({ wallTexture: texture ? { key: texture.key, widthM: texture.widthM } : null })
+        },
         cutawayWalls: true,
         floorSlab: true,
         windows: true,
@@ -374,6 +421,9 @@ export const useStore = create<HGState>()(
           const uploads = [...before.uploads.filter((u) => !project.uploads.some((next) => next.id === u.id)), ...project.uploads]
           set({
             ...project,
+            wallTexture: project.wallTexture ?? null,
+            floorColor: project.floorColor ?? SHELL.floor,
+            floorTexture: project.floorTexture ?? null,
             uploads,
             ...structurePatch(project.home, null),
             activeRoomId: project.home.rooms[0].id,
@@ -409,6 +459,7 @@ export const useStore = create<HGState>()(
             const oldRoom = roomById(s.home, item.roomId), room = roomById(home, item.roomId)
             if (!oldRoom || !room) return []
             const next: FurnitureInstance = { ...item, scale: item.scale * factor, position: [(item.position[0] + oldRoom.rect.x) * factor - room.rect.x, (item.position[1] + oldRoom.rect.z) * factor - room.rect.z] }
+              if (item.wallMount) return [{ ...next, wallMount: { ...item.wallMount, offset: item.wallMount.offset * factor } }]
             return architecturalFurnitureFits(home, next) ? [next] : []
           })
           const removed = s.furniture.length - furniture.length
@@ -682,6 +733,8 @@ export const useStore = create<HGState>()(
         },
 
         setStructure: (partial) => {
+          if (partial.wallColor !== undefined && !isWallColor(partial.wallColor)) return
+          if (partial.floorColor !== undefined && !isWallColor(partial.floorColor)) return
           if (partial.wallHeight !== undefined && get().home.architecture) {
             blockRectangleEdit()
             const { wallHeight: _height, ...display } = partial
@@ -700,6 +753,9 @@ export const useStore = create<HGState>()(
               version: PROJECT_FILE_VERSION,
               seed: s.seed,
               extras: s.extras,
+              wallColor: s.wallColor,
+              floorColor: s.floorColor,
+              wallHeight: s.wallHeight,
               home: s.home,
               // uploaded GLBs stay out of the project file (their blobs live in
               // IndexedDB and can't travel), so their instances are filtered out
@@ -719,6 +775,10 @@ export const useStore = create<HGState>()(
           }
           if (p?.version !== PROJECT_FILE_VERSION)
             return '项目文件版本不支持 Unsupported project file version'
+          if (p.wallColor !== undefined && !isWallColor(p.wallColor))
+            return '墙体颜色无效 Invalid wall color'
+          if (p.floorColor !== undefined && !isWallColor(p.floorColor))
+            return '地板颜色无效 Invalid floor color'
           let architecturalHome: HomeDef | undefined
           if (p.home?.architecture !== undefined) {
             try { architecturalHome = canonicalArchitecturalHome(p.home) }
@@ -796,8 +856,9 @@ export const useStore = create<HGState>()(
           const furniture: FurnitureInstance[] = []
           for (const f of Array.isArray(p.furniture) ? p.furniture : []) {
             const def = f && getModel(f.modelId)
-            if (!def) continue
-            if (architecturalHome && !idMap.has(f.roomId)) return '家具所属空间不存在 Furniture space is missing'
+            if (!def) { if (f?.wallMount !== undefined) return '壁挂模型不存在'; continue }
+            if ((architecturalHome || f.wallMount !== undefined) && !idMap.has(f.roomId)) return '家具所属空间不存在 Furniture space is missing'
+            if (f.wallMount !== undefined && (!Array.isArray(f.position) || f.position.length !== 2 || !f.position.every(Number.isFinite) || !Number.isFinite(f.rotationY) || !Number.isFinite(f.scale) || f.scale <= 0)) return '壁挂家具参数无效 Invalid wall-mounted furniture'
             if (architecturalHome && (!Number.isFinite(f.scale) || f.scale <= 0)) return '家具缩放无效 Invalid furniture scale'
             const room = roomById(home, idMap.get(f.roomId) ?? '') ?? fallbackRoom
             const params = defaultParams(def)
@@ -823,9 +884,10 @@ export const useStore = create<HGState>()(
               ...(f.source === 'generated' || f.source === 'manual' ? { source: f.source } : {}),
               ...(typeof f.decor === 'boolean' ? { decor: f.decor } : {}),
               ...(typeof f.locked === 'boolean' ? { locked: f.locked } : {}),
+              ...(f.wallMount !== undefined ? { wallMount: f.wallMount } : {}),
             }
-            if (architecturalHome && !architecturalFurnitureFits(home, inst)) return '家具不在可用空间内 Furniture lies outside usable floor'
-            inst.position = architecturalHome ? inst.position : clampedPosition(
+            if (architecturalHome && inst.wallMount === undefined && !architecturalFurnitureFits(home, inst)) return '家具不在可用空间内 Furniture lies outside usable floor'
+            inst.position = architecturalHome || inst.wallMount ? inst.position : clampedPosition(
               inst,
               inst.position[0],
               inst.position[1],
@@ -834,9 +896,17 @@ export const useStore = create<HGState>()(
             )
             furniture.push(inst)
           }
+          if (p.wallHeight !== undefined && (!Number.isFinite(p.wallHeight) || p.wallHeight <= 0)) return '墙高无效 Invalid wall height'
+          const wallHeight = p.wallHeight ?? get().wallHeight
+          try { resolveWallFurniture(home, furniture, wallHeight) } catch (error) { return String(error) }
           set({
+            wallHeight,
             seed: typeof p.seed === 'string' && p.seed.trim() ? p.seed.trim().toUpperCase() : randomSeed(),
             extras: Number.isFinite(p.extras) ? Math.max(0, Math.min(100, Math.round(p.extras))) : 50,
+            wallColor: p.wallColor ?? SHELL.wall,
+            floorColor: p.floorColor ?? SHELL.floor,
+            wallTexture: null,
+            floorTexture: null,
             home,
             furniture,
             activeRoomId: rooms[0].id,
@@ -902,6 +972,7 @@ export const useStore = create<HGState>()(
           const s = get()
           const src = s.furniture.find((f) => f.id === id)
           if (!src) return
+          if (src.wallMount) { useWallMountDraft.getState().start(id, true); return }
           const room = roomById(s.home, src.roomId)
           if (!room) return
           const copy: FurnitureInstance = {
@@ -921,10 +992,39 @@ export const useStore = create<HGState>()(
           set({ furniture: [...s.furniture, copy], selectedId: copy.id })
         },
 
+        mountFurniture: (id, mount, copy = false) => {
+          const s = get(), item = s.furniture.find(f => f.id === id)
+          if (!item) return false
+          const candidate = { ...item, ...(copy ? { id: uid() } : {}), wallMount: mount, source: 'manual' as const }
+          const pose = mountPose(s.home, candidate, s.wallHeight)
+          if (!pose) { rawSet({ structureNotice: '此处不能安装，请避开门窗、墙角或调整高度' }); return false }
+          if (!copy && JSON.stringify(pose) === JSON.stringify(item)) return true
+          return set({ furniture: copy ? [...s.furniture, pose] : s.furniture.map(f => f.id === id ? pose : f), selectedId: pose.id })
+        },
+
+        unmountFurniture: (id) => {
+          const s = get(), item = s.furniture.find(f => f.id === id), room = item && roomById(s.home, item.roomId)
+          if (!item?.wallMount || !room) return false
+          const { wallMount: _mount, ...candidate } = item
+          const def = getModel(candidate.modelId)!, [w, d] = footprintOf(def, candidate.params, candidate.scale)
+          // Restoring a stand can increase depth; keep its back clear of the host wall.
+          const outward = Math.max(0, (d - furnitureSize(item)[2]) / 2)
+          candidate.position = [item.position[0] + Math.sin(item.rotationY) * outward, item.position[1] + Math.cos(item.rotationY) * outward]
+          const inside = polygonContainsPolygon(roomPolygon(s.home, item.roomId), footprintPolygon([room.rect.x + candidate.position[0], room.rect.z + candidate.position[1]], w, d, candidate.rotationY))
+          const all = s.furniture.map(f => f.id === id ? candidate : f)
+          if (!inside || !architecturalFurnitureFits(s.home, candidate) || all.some(f => furnitureOverlaps(s.home, candidate, f, all, s.wallHeight) && !(candidate.modelId === 'builtin:tv' && f.modelId === 'builtin:tv-bench'))) {
+            rawSet({ structureNotice: '当前位置无法落地，请重新选墙或移开下方家具' }); return false
+          }
+          return set({ furniture: all, structureNotice: null })
+        },
+
         swapModel: (id, newModelId) => {
           const def = getModel(newModelId)
           if (!def) return
           const s = get()
+          if (s.furniture.find(f => f.id === id)?.wallMount && !canWallMount(newModelId)) {
+            rawSet({ structureNotice: '该模型不支持壁挂，请先取消壁挂' }); return
+          }
           if (!s.furniture.some((f) => f.id === id)) return
           set({
             furniture: s.furniture.map((f) =>
@@ -944,6 +1044,14 @@ export const useStore = create<HGState>()(
           const item = s.furniture.find((f) => f.id === id)
           const room = item && roomById(s.home, item.roomId)
           if (!item || !room) return
+          if (item.wallMount) {
+            const surface = mountSurfaces(s.home, item.roomId, s.wallHeight).find(surface => {
+              const mounted = mountAt(surface, item, [room.rect.x + x, item.wallMount!.bottom, room.rect.z + z], true)
+              return JSON.stringify(mounted.host) === JSON.stringify(item.wallMount!.host) && surface.side === item.wallMount!.side && mounted.offset >= surface.from && mounted.offset <= surface.to
+            })
+            if (surface) s.mountFurniture(id, mountAt(surface, item, [room.rect.x + x, 0, room.rect.z + z], true))
+            return
+          }
           const position: [number, number] = s.home.architecture ? [x, z] : clampedPosition(item, x, z, room.rect.w, room.rect.d)
           if (position[0] === item.position[0] && position[1] === item.position[1]) return
           set({ furniture: s.furniture.map((f) => f.id === id ? { ...f, source: 'manual', position } : f) })
@@ -952,7 +1060,7 @@ export const useStore = create<HGState>()(
         rotateFurniture: (id, rotationY) => {
           const s = get()
           const item = s.furniture.find((f) => f.id === id)
-          if (!item || item.rotationY === rotationY) return
+          if (!item || item.wallMount || item.rotationY === rotationY) return
           set({
             furniture: s.furniture.map((f) => {
               if (f.id !== id) return f
@@ -981,7 +1089,7 @@ export const useStore = create<HGState>()(
         setFurnitureLocked: (id, locked) => {
           const s = get()
           const item = s.furniture.find((f) => f.id === id)
-          if (!item || isPreserved(item) === locked) return
+          if (!item || item.wallMount || isPreserved(item) === locked) return
           set({ furniture: s.furniture.map((f) => f.id === id ? { ...f, locked, ...(locked ? {} : { source: 'generated' as const }) } : f) })
         },
 
@@ -1056,9 +1164,13 @@ export const useStore = create<HGState>()(
       name: 'openhome3d',
       version: 2,
       partialize: (s): Persisted => ({
+        wallTexture: s.wallTexture,
+        floorTexture: s.floorTexture,
         home: s.home,
         seed: s.seed,
         wallHeight: s.wallHeight,
+        wallColor: s.wallColor,
+        floorColor: s.floorColor,
         cutawayWalls: s.cutawayWalls,
         floorSlab: s.floorSlab,
         windows: s.windows,
@@ -1078,6 +1190,10 @@ export const useStore = create<HGState>()(
         return persisted as Persisted
       },
       onRehydrateStorage: () => (state) => {
+        if (state && !validWallTexture(state.wallTexture)) state.wallTexture = null
+        if (state && !validWallTexture(state.floorTexture)) state.floorTexture = null
+        if (state && !isWallColor(state.wallColor)) state.wallColor = SHELL.wall
+        if (state && !isWallColor(state.floorColor)) state.floorColor = SHELL.floor
         // restored uploads are metadata-only in storage; re-register them in the live registry
         state?.uploads.forEach((u) => registerUpload(u))
         if (state?.planImageKey) void state.restorePlanImage().catch(() => {})

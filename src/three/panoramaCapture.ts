@@ -65,13 +65,19 @@ export async function waitForPanoramaAssets(root: RootState, levelId: string, si
     await frame(); signal.throwIfAborted()
     if (usePanoramaCapture.getState().error) throw new Error(`模型加载失败：${usePanoramaCapture.getState().error}`)
     const scene = root.get().scene
-    const ready = !!scene.getObjectByName(`panorama-level:${levelId}`) && expected.every(item => {
+    const textureReady = (['wall', 'floor'] as const).every(surface => {
+      const texture = scene.getObjectByName(`${surface}-texture-assets`)?.userData
+      if (texture?.error) throw new Error(`${surface === 'wall' ? '墙面' : '地板'}贴图加载失败：${texture.error}`)
+      const ref = state[surface === 'wall' ? 'wallTexture' : 'floorTexture']
+      return !ref || texture?.key === ref.key && texture.ready
+    })
+    const ready = textureReady && !!scene.getObjectByName(`panorama-level:${levelId}`) && expected.every(item => {
       let meshes = 0
       scene.getObjectByName(`furniture:${item.id}`)?.traverse(obj => { if ((obj as THREE.Mesh).isMesh) meshes++ })
       return meshes > 0
     })
     readyFrames = ready ? readyFrames + 1 : 0
-    if (performance.now() > deadline) throw new Error('家具模型尚未加载完成，请检查资源后重试')
+    if (performance.now() > deadline) throw new Error('家具模型或贴图尚未加载完成，请检查资源后重试')
   }
 }
 

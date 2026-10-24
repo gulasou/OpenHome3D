@@ -298,16 +298,69 @@ export function stairStepSolids(polygon: PlanPoint[], direction: PlanPoint, leve
 }
 
 
-/** Union of room inner faces and actual wall footprints; ledges have their own raised surface. */
-export function architecturalFloorPieces(spaces: ArchitecturalSpace[], walls: ArchitecturalWall[]): PlanPoint[][] {
+/** Fill the enclosed floor outline, preserving exterior notches and explicit openings. */
+export function architecturalFloorPieces(spaces: ArchitecturalSpace[], walls: ArchitecturalWall[], rasterScale = 0): PlanPoint[][] {
   const voids = spaces.filter(space => space.kind === 'void' || space.kind === 'ledge' || space.kind === 'stair' && space.stair?.connection === 'down').map(space => space.polygon)
   const covered: PlanPoint[][] = []
   const polygons = [...spaces.filter(space => space.kind !== 'void' && space.kind !== 'ledge').map(space => space.polygon), ...walls.map(wall => wallFootprint(wall, walls))]
-  return polygons.flatMap(polygon => {
-    const pieces = floorPieces(polygon, [...voids, ...covered])
+  const tolerance = Math.min(0.05, 2 * rasterScale)
+  if (tolerance > 0) {
+    const edges = polygons.flatMap((polygon, owner) => {
+      const points = signedPolygonArea(polygon) < 0 ? [...polygon].reverse() : polygon
+      return points.map((a, i) => ({ a, b: points[(i + 1) % points.length], owner }))
+    })
+    for (let i = 0; i < edges.length; i++) {
+      const { a, b, owner } = edges[i], length = distance(a, b)
+      if (length < EPS) continue
+      const u = sub(b, a).map(v => v / length) as PlanPoint
+      for (const other of edges.slice(i + 1)) {
+        if (owner === other.owner) continue
+        const v = sub(other.b, other.a), otherLength = distance(other.a, other.b)
+        // Only bridge facing, nearly parallel edges, never extend an exterior corner.
+        if (otherLength < EPS || (u[0] * v[0] + u[1] * v[1]) / otherLength > -0.99) continue
+        const project = (p: PlanPoint) => (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]
+        const start = project(other.a), end = project(other.b)
+        const lo = Math.max(0, end), hi = Math.min(length, start)
+        if (hi - lo < EPS) continue
+        const onOther = (t: number): PlanPoint => [other.a[0] + v[0] * (t - start) / (end - start), other.a[1] + v[1] * (t - start) / (end - start)]
+        const c = onOther(lo), d = onOther(hi)
+        const gaps = [c, d].map(p => -cross(u, sub(p, a)))
+        if (Math.max(...gaps) <= EPS || gaps.some(gap => gap < -EPS || gap > tolerance + EPS)) continue
+        polygons.push([[a[0] + u[0] * lo, a[1] + u[1] * lo], [a[0] + u[0] * hi, a[1] + u[1] * hi], d, c])
+      }
+    }
+  }
+  const pieces = polygons.flatMap(polygon => {
+    const pieces = floorPieces(polygon, covered)
     covered.push(polygon)
     return pieces
   })
+  // Clockwise boundary loops are untraced interior gaps; exterior outlines run counterclockwise.
+  const unused = new Set(polygonBoundarySegments(pieces))
+  const key = (p: PlanPoint) => `${Math.round(p[0] / EPS)},${Math.round(p[1] / EPS)}`
+  while (unused.size) {
+    const first = unused.values().next().value!
+    let edge = first
+    const loop: PlanPoint[] = []
+    while (unused.has(edge)) {
+      unused.delete(edge)
+      loop.push(edge[0])
+      if (key(edge[1]) === key(first[0])) {
+        if (signedPolygonArea(loop) < -EPS && isSimplePolygon(loop)) pieces.push(...floorPieces(loop, polygons))
+        break
+      }
+      const direction = sub(edge[1], edge[0])
+      const turn = (next: [PlanPoint, PlanPoint]) => {
+        const d = sub(next[1], next[0])
+        return Math.atan2(cross(direction, d), direction[0] * d[0] + direction[1] * d[1])
+      }
+      // At touching corners keep each outline on its own side instead of crossing to another room.
+      const next = [...unused].filter(next => key(next[0]) === key(edge[1])).sort((a, b) => turn(b) - turn(a))[0]
+      if (!next) break
+      edge = next
+    }
+  }
+  return voids.length ? pieces.flatMap(piece => floorPieces(piece, voids)) : pieces
 }
 
 export interface StairFlight { id: string; path: PlanPoint[]; width: number; rise: number; steps?: number }

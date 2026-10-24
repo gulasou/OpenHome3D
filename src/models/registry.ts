@@ -43,6 +43,7 @@ export interface ModelDef {
  * the center of the owning room (RoomDef.rect) is [0,0].
  */
 export interface FurnitureInstance {
+  wallMount?: WallMount
   id: string // nanoid-ish; layout-generated ids are room-prefixed ("r1:f3")
   roomId: string // RoomDef.id of the owning room ('' inside the layout engine)
   modelId: string // registry id, e.g. "builtin:sofa", "kenney:lounge-sofa", "upload:<uuid>"
@@ -58,6 +59,9 @@ export interface FurnitureInstance {
   /** Preserve this piece during explicit regeneration. */
   locked?: boolean
 }
+
+export type WallHost = { kind: 'wall'; wallId: string } | { kind: 'room'; side: 'n' | 's' | 'e' | 'w' } | { kind: 'partition' }
+export interface WallMount { host: WallHost; side: 1 | -1; offset: number; bottom: number }
 
 // ---------------------------------------------------------------------------
 // Built-in parametric models

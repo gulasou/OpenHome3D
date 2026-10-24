@@ -1,6 +1,7 @@
 import type { HomeDef, RoomDef } from '../state/home'
 import type { PlanPoint } from '../state/architecture'
 import { footprintOf, getModel, type FurnitureInstance } from '../models/registry'
+import { blocksEye, furnitureSize } from '../gen/wallMount'
 import { architecturalObstacles } from '../gen/architecturalFurniture'
 import { footprintPolygon, polygonContainsFootprint } from '../gen/architectureGeometry'
 
@@ -27,10 +28,11 @@ export function viewpointFits(home: HomeDef, furniture: FurnitureInstance[], roo
   if (!at.every(Number.isFinite) || room.height < 1.8) return false
   const holes = home.architecture ? architecturalObstacles(home.architecture, room.levelId) : []
   for (const item of furniture) {
+    if (!blocksEye(item)) continue
     const owner = home.rooms.find(r => r.id === item.roomId), model = getModel(item.modelId)
     if (!owner || !model || model.mount === 'ceiling' || model.mount === 'wall' || model.id === 'builtin:rug' || (model.height ?? Infinity) <= .05) continue
     if (home.architecture && !home.architecture.spaces.some(s => s.id === owner.id && s.levelId === room.levelId)) continue
-    const [w, d] = footprintOf(model, item.params, item.scale)
+    const [w, d] = item.wallMount ? [furnitureSize(item)[0], furnitureSize(item)[2]] : footprintOf(model, item.params, item.scale)
     holes.push(footprintPolygon([owner.rect.x + item.position[0], owner.rect.z + item.position[1]], w, d, item.rotationY))
   }
   // A small standing clearance also keeps the near plane out of walls.

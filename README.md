@@ -145,6 +145,8 @@ Run `npm run mobile:setup -- <Wi-Fi IPv4>`, then `npm run dev:mobile` for HTTPS 
 4. Use the top toolbar to switch view, projection, pan mode, cutaway walls, windows, floor slab, and furniture visibility.
 5. Use **Save** to download a portable `.home3d` project; **Open** restores it and **Layout** exports the compatible lightweight JSON. When local AI is available, open **AI Render** to make and compare a concept image.
 
+**墙体颜色**：打开顶栏「显示 Display」，点击色块选择整宅墙色，或「恢复默认墙色」。实时生效、支持撤销，并随浏览器状态、工程及布局文件保存；旧工程默认保持奶油色。普通墙、隔墙和识别户型墙体使用同一颜色，门窗框、地板和天花板保持原配色。自由漫游直接显示新墙色，已生成的全景需重新生成。卡通光照和阴影会影响画面中看到的色泽。
+
 Helpful controls: arrow keys nudge the selected item; `A` / `E` rotate it; `Alt` temporarily disables grid snap; right-drag or `Shift` + left-drag pans the camera.
 
 ## Editing recovery and project files
@@ -391,6 +393,18 @@ Windows 下会将 npm 安装的 `codex.cmd` / `codex.ps1` 解析为 Codex 的 Ja
 精确户型的原图放大、识别等待与核对均为原生顶层模态，提供关闭/放弃与 Esc；背景不会响应点击、键盘或相机操作，手机短屏也保留操作区。多边形和复式层信息可保存，但多图自动配准、自由墙节点绘制与 CAD/IFC 交换尚未实现。公开回归使用合成样例；姊妹项目的私有九图只发布去敏摘要，不作为本仓库真实重跑结果。详见[能力与验证边界](docs/precision-floorplan/README.md)。
 
 完整维护命令见上方 [Maintainer commands](#maintainer-commands)。日常使用 `npm run check`，启动 dev server 后运行 `npm run check:ui`；常规 AI 回归为模拟，不消耗额度。显式真实验证使用 `npm run smoke:ai:live -- --run`，执行一次识别和一次出图并消耗额度，不属于两个总门禁。`npm run smoke:pages` 独立检查静态子路径、资源和 AI 降级提示，不发布网站。
+
+**地板颜色与贴图**：在「显示 Display → 地板颜色」统一修改普通户型与识别户型的地板颜色，或点击「恢复默认地板色」。下方「地板贴图」支持上传、更换、移除 JPG/PNG/WebP（最大 10 MB），默认按 1 米宽平铺，可调 0.1–5 米；长宽比、图片处理和保存方式与墙面贴图相同。墙面与地板可分别选图，移除后恢复地板颜色，不修改楼梯与家具。支持撤销/重做、刷新恢复；完整 `.home3d` 内嵌贴图，「仅布局」仅保存颜色，导入时清空贴图。旧工程默认纯色。自由漫游同步显示，全景等待贴图加载完成，已有全景需重新生成。
+
+### 自定义墙面贴图
+
+打开「显示 Display → 墙面贴图」，上传 JPG、PNG 或 WebP（单张最大 10 MB），即可统一铺到普通墙、隔墙和识别户型的墙面。「纹理宽度（米）」默认 1 米，可设为 0.1–5 米，高度按图片比例计算。图片保留原色并接受卡通光照与阴影；门窗框、地板、天花板和家具不变。
+
+更换、移除和尺寸调整支持撤销/重做；移除后恢复原墙色。图片会缩至最长边 2048 像素、透明区域铺白并保存为 JPEG；无效文件或保存失败保留当前贴图。手机横屏时可上下滚动「显示」菜单。
+
+贴图存入 IndexedDB，刷新恢复当前选择；「保存工程」将图片嵌入 `.home3d`，可带到其他设备。「仅布局」JSON 不包含贴图，打开后使用其保存的墙色。旧工程默认纯色。撤销需要的旧图片保留在本机，撤销历史本身不跨刷新保存。
+
+自由漫游直接显示当前贴图，全景生成会等贴图加载完成；已有全景需重新生成。不支持单墙壁画、分房间贴图或凹凸材质，普通照片重复平铺可能出现边界。检查命令：`npm run smoke:wall-texture`、开发服务在线时运行 `npm run smoke:wall-texture:ui`；安卓与 iPhone 真机效果仍需验收。
 
 ### 点击地面自由漫游
 

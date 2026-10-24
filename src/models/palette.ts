@@ -42,3 +42,7 @@ export const SHELL = {
   doorLeaf: '#C98B5E',
   glass: '#BFE3FF',
 } as const
+
+/** Wall paint uses the same six-digit hex format as the native colour picker. */
+export const isWallColor = (value: unknown): value is string =>
+  typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)

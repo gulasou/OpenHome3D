@@ -8,6 +8,8 @@ import { SELECT_EDGE } from '../models/parametric/shared'
 import { useStore } from '../state/store'
 import { MODEL_BLOB_KEY } from './runtime'
 import EdgedModel from './EdgedModel'
+import { WALL_MODELS, furnitureSize, mountSurfaces } from '../gen/wallMount'
+import { useWallMountDraft } from '../state/wallMountDraft'
 
 // ---------------------------------------------------------------------------
 // Upload blobs → object URLs (cached for the session; never revoked)
@@ -74,6 +76,7 @@ interface DragState {
   offZ: number
   /** latest snapped target, consumed once per frame */
   next: { x: number; z: number } | null
+  plane?: THREE.Plane
 }
 
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
@@ -114,17 +117,24 @@ export default function FurnitureItem({
   })
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
+    if (capture || useWallMountDraft.getState().target || document.querySelector('[data-modal]')) return
     if (e.button !== 0) return
     e.stopPropagation()
     useStore.getState().select(instance.id)
     if (controls) controls.enabled = false
     captureOf(e).setPointerCapture(e.pointerId)
-    if (e.ray.intersectPlane(groundPlane, hit.current)) {
+    let plane = groundPlane
+    if (instance.wallMount) {
+      const s = useStore.getState(), surface = mountSurfaces(s.home, instance.roomId, s.wallHeight).find(v => JSON.stringify(v.host) === JSON.stringify(instance.wallMount!.host) && v.side === instance.wallMount!.side)
+      if (surface) plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...[surface.normal[0], 0, surface.normal[1]]), new THREE.Vector3(roomOffset[0] + instance.position[0], 0, roomOffset[1] + instance.position[1]))
+    }
+    if (e.ray.intersectPlane(plane, hit.current)) {
       // ground-plane hit is world space; the drag offset is room-local
       drag.current = {
         offX: hit.current.x - roomOffset[0] - instance.position[0],
         offZ: hit.current.z - roomOffset[1] - instance.position[1],
         next: null,
+        plane,
       }
     }
   }
@@ -133,7 +143,7 @@ export default function FurnitureItem({
     const d = drag.current
     if (!d) return
     e.stopPropagation()
-    if (!e.ray.intersectPlane(groundPlane, hit.current)) return
+    if (!e.ray.intersectPlane(d.plane ?? groundPlane, hit.current)) return
     let x = hit.current.x - roomOffset[0] - d.offX
     let z = hit.current.z - roomOffset[1] - d.offZ
     if (!e.altKey) {
@@ -157,11 +167,11 @@ export default function FurnitureItem({
 
   if (!def) return null
 
-  const [footW, footD] = footprintOf(def, instance.params, 1)
+  const [footW, footD] = instance.wallMount ? [furnitureSize(instance)[0] / instance.scale, furnitureSize(instance)[2] / instance.scale] : footprintOf(def, instance.params, 1)
   let y = def.mount === 'ceiling' ? mountHeight ?? wallHeight : 0
   // The TV stands on its bench: the layout places both at the same spot — lift
   // the panel by the bench's Height param (renderer-side, instances carry no y).
-  if (def.id === 'builtin:tv') {
+  if (def.id === 'builtin:tv' && !instance.wallMount) {
     const bench = useStore
       .getState()
       .furniture.find(
@@ -178,7 +188,7 @@ export default function FurnitureItem({
   let content: React.ReactNode = null
   if (def.kind === 'parametric') {
     const Comp = PARAMETRIC_COMPONENTS[def.id]
-    content = Comp ? <Comp params={instance.params} selected={selected} /> : null
+    content = Comp ? <Comp params={instance.params} selected={selected} wallMounted={!!instance.wallMount} /> : null
   } else if (def.kind === 'glb' && def.file) {
     content = (
       <EdgedModel
@@ -195,7 +205,7 @@ export default function FurnitureItem({
   return (
     <group
       name={`furniture:${instance.id}`}
-      position={[instance.position[0], y, instance.position[1]]}
+      position={[instance.position[0], instance.wallMount?.bottom ?? y, instance.position[1]]}
       rotation-y={instance.rotationY}
       scale={instance.scale}
       onPointerDown={onPointerDown}
@@ -203,10 +213,10 @@ export default function FurnitureItem({
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
     >
-      <Suspense fallback={null}>{content}</Suspense>
+      <group rotation-y={instance.wallMount ? WALL_MODELS[instance.modelId]?.yaw ?? 0 : 0}><Suspense fallback={null}>{content}</Suspense></group>
       {/* selection ring always lands on the floor, even for ceiling-mounted pieces */}
       {selected && (
-        <group position-y={-y}>
+        <group position-y={instance.wallMount ? 0 : -y}>
           <SelectionRing w={footW} d={footD} />
         </group>
       )}

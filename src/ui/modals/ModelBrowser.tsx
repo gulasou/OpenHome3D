@@ -14,6 +14,7 @@ import { matchesModelSearch } from '../../models/search'
 import { MODEL_BLOB_KEY } from '../../three/runtime'
 import { evictThumbnail, getThumbnail } from '../../lib/thumbnails'
 import { useUI } from '../uiStore'
+import { canWallMount } from '../../gen/wallMount'
 import { Chip, GhostButton, IconButton, useInView } from '../components'
 import { BRAND_LABELS, TYPE_LABELS } from '../labels'
 
@@ -237,7 +238,8 @@ export default function ModelBrowser({ mode }: { mode: 'swap' | 'add' }) {
     useUI.getState().consumeForcedBrand()
   }, [])
 
-  const models = allModels()
+  const mounted = useStore(s => mode === 'swap' && !!s.furniture.find(f => f.id === s.selectedId)?.wallMount)
+  const models = allModels().filter(m => !mounted || canWallMount(m.id))
   const matchSearch = (m: ModelDef) => matchesModelSearch(m, search)
   const brandFiltered = models.filter((m) => (brand === 'ALL' || m.brand === brand) && matchSearch(m))
   const visible = brandFiltered.filter((m) => type === 'ALL' || m.type === type)
@@ -255,6 +257,9 @@ export default function ModelBrowser({ mode }: { mode: 'swap' | 'add' }) {
     if (mode === 'swap') {
       if (selectedId) {
         swapModel(selectedId, def.id)
+          if (mounted && useStore.getState().furniture.find(f => f.id === selectedId)?.modelId !== def.id) {
+            pushToast('无法安装此款，请调整位置或尺寸后重试'); return
+          }
         pushToast(`已换模 Swapped for ${def.name}`)
       }
     } else {

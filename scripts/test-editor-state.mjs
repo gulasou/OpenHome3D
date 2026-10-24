@@ -8,6 +8,7 @@ globalThis.localStorage = {
   removeItem: (key) => memory.delete(key),
 }
 globalThis.window = { localStorage: globalThis.localStorage }
+memory.set('openhome3d', JSON.stringify({ version: 2, state: { wallHeight: 3.1 } }))
 const vite = await createServer({
   configFile: false, optimizeDeps: { noDiscovery: true, include: [] },
   server: { middlewareMode: true }, appType: 'custom',
@@ -38,6 +39,57 @@ try {
   const { roomsOverlap } = await vite.ssrLoadModule('/src/state/home.ts')
   const imageStorage = await vite.ssrLoadModule('/src/lib/planImage.ts')
   const s = () => store.getState()
+  const { SHELL } = await vite.ssrLoadModule('/src/models/palette.ts')
+  const initialHome = s().home, initialFurniture = s().furniture
+  assert.equal(s().wallColor, SHELL.wall)
+  assert.equal(s().wallHeight, 3.1, 'old browser state loads with the default wall colour')
+  assert.equal(s().wallTexture, null, 'old browser state has no wall texture')
+  const textureA = { key: 'wall-texture:one', widthM: 1 }, textureB = { key: 'wall-texture:two', widthM: 2 }
+  s().setWallTexture(textureA)
+  s().setWallTexture(textureB)
+  s().undo()
+  assert.deepEqual(s().wallTexture, textureA)
+  s().setWallTexture({ ...textureA, widthM: NaN })
+  assert.equal(s().canRedo, true)
+  s().redo()
+  assert.deepEqual(s().wallTexture, textureB)
+  s().beginEdit(); s().setWallTexture({ ...textureB, widthM: 3 }); s().setWallTexture({ ...textureB, widthM: 4 }); s().endEdit()
+  s().undo(); assert.deepEqual(s().wallTexture, textureB, 'one resize gesture is one history entry')
+  s().setWallTexture(null); s().undo(); assert.deepEqual(s().wallTexture, textureB)
+  assert.deepEqual(JSON.parse(memory.get('openhome3d')).state.wallTexture, textureB, 'only the image reference and scale are persisted')
+  const textureLayout = s().exportProject()
+  assert.equal('wallTexture' in JSON.parse(textureLayout), false)
+  assert.equal(s().importProject(textureLayout), null)
+  assert.equal(s().wallTexture, null, 'layout import removes wallpaper')
+  s().undo(); assert.deepEqual(s().wallTexture, textureB)
+  s().setWallTexture(null)
+  s().beginEdit()
+  s().setStructure({ wallColor: '#6fa8dc' })
+  s().setStructure({ wallColor: '#57b8a2' })
+  s().endEdit()
+  assert.equal(s().home, initialHome)
+  assert.equal(s().furniture, initialFurniture, 'paint must not regenerate furniture')
+  assert.equal(JSON.parse(memory.get('openhome3d')).state.wallColor, '#57b8a2')
+  s().undo()
+  assert.equal(s().wallColor, SHELL.wall, 'a colour-picker gesture is one undo step')
+  s().setStructure({ wallColor: 'red' })
+  assert.equal(s().wallColor, SHELL.wall)
+  assert.equal(s().canRedo, true, 'invalid paint does not clear redo')
+  s().redo()
+  assert.equal(s().wallColor, '#57b8a2')
+  const painted = s().exportProject()
+  s().setStructure({ wallColor: SHELL.wall })
+  assert.equal(s().importProject(painted), null)
+  assert.equal(s().wallColor, '#57b8a2')
+  const oldLayout = JSON.parse(painted)
+  delete oldLayout.wallColor
+  assert.equal(s().importProject(JSON.stringify(oldLayout)), null)
+  assert.equal(s().wallColor, SHELL.wall, 'old layouts use the original wall colour')
+  for (const wallColor of [null, 123, '#fff', '#12345g', 'url(test)']) {
+    const before = s().exportProject()
+    assert.match(s().importProject(JSON.stringify({ ...oldLayout, wallColor })), /Invalid wall color/)
+    assert.equal(s().exportProject(), before, 'invalid colour import is atomic')
+  }
   s().newRoom()
   const originalId = s().activeRoomId
   s().setRoomRect(originalId, { ...s().home.rooms[0].rect, d: 8 })

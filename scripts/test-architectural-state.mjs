@@ -25,7 +25,7 @@ const plan = {
     { id: 'ledge', name: '主卧飘窗', type: 'other', kind: 'ledge', levelId: 'ground', surfaceHeight: 0.5, polygon: [[0.5, 5], [1.5, 5], [1.5, 5.8], [0.5, 5.8]] },
   ],
   walls: [{ id: 'west', levelId: 'ground', start: [0, 0], end: [0, 6], thickness: 0.2, height: 2.8, kind: 'exterior' }],
-  openings: [{ id: 'entrance', wallId: 'west', kind: 'door', offset: 1, width: 0.9, sill: 0, height: 2.1, operation: 'hinged', hinge: 'start', swing: 1 }],
+  openings: [{ id: 'entrance', wallId: 'west', kind: 'door', offset: 1, width: 0.9, sill: 0, height: 2.1, operation: 'hinged', hinge: 'start', swing: -1 }],
   furniture: [{ id: 'chair-drawing', spaceId: 'living', type: 'chair', label: '识别椅子', center: [1, 4], width: 0.5, depth: 0.5, rotation: 0.25, confidence: 0.9 },
     { id: 'chair-on-ledge', spaceId: 'ledge', type: 'chair', label: '飘窗误识别家具', center: [1, 5.4], width: 0.5, depth: 0.5, rotation: 0, confidence: 0.5 }],
   dimensions: [], warnings: ['需要确认层高'], source: { width: 600, height: 600, bounds: [0, 0, 600, 600], scale: 0.01, confidence: 0.9 },
@@ -39,6 +39,44 @@ try {
   const codec = await vite.ssrLoadModule('/src/lib/projectPackage.ts')
   const idb = await vite.ssrLoadModule('virtual:architecture-idb')
   const s = () => store.getState()
+  const { getModel, defaultParams } = await vite.ssrLoadModule('/src/models/registry.ts')
+  // Open passages and sliding doors must not reserve invisible floor on either side.
+  for (const angle of [0, Math.PI / 2, Math.PI / 4]) {
+    const dx = Math.cos(angle), dz = Math.sin(angle)
+    for (const [kind, operation] of [['open', 'open'], ['door', 'open'], ['door', 'sliding'], ['door', 'hinged']]) {
+      for (const swing of [-1, 1]) {
+        const doorPlan = { ...plan, furniture: [], spaces: [{ ...plan.spaces[0], polygon: [[-4, -4], [4, -4], [4, 4], [-4, 4]] }],
+          walls: [{ ...plan.walls[0], kind: 'interior', start: [-3 * dx, -3 * dz], end: [3 * dx, 3 * dz] }],
+          openings: [{ ...plan.openings[0], offset: 3, width: 1, kind, operation, swing }] }
+        const home = architectureToHome(doorPlan)
+        const item = { id: 'door-neighbor', roomId: 'living', modelId: 'builtin:chair', label: '椅子',
+          position: [-2 * dz, 2 * dx], rotationY: -angle, scale: 0.3, params: defaultParams(getModel('builtin:chair')), source: 'manual' }
+        s().importHome(home, undefined, [item])
+        for (const side of [-1, 1]) {
+          const position = [-dz * side * 0.4, dx * side * 0.4]
+          const allowed = operation !== 'hinged' || side !== swing
+          assert.equal(architecturalFurnitureFits(home, { ...item, position }), allowed, `${kind}/${operation}: only the swing side needs door clearance, angle=${angle}, side=${side}`)
+          const beforeMove = s().furniture
+          s().dismissStructureNotice()
+          s().moveFurniture(item.id, ...position)
+          if (allowed) {
+            assert.deepEqual(s().furniture[0].position, position, 'drag reaches empty floor next to the opening')
+            assert.equal(s().structureNotice, null)
+            const layout = s().exportProject()
+            s().undo()
+            assert.deepEqual(s().furniture, beforeMove, 'undo restores the prior placement')
+            s().redo()
+            assert.equal(s().importProject(layout), null, 'newly legal placement survives saving and reopening')
+          } else assert.deepEqual(s().furniture, beforeMove, 'door swing still rejects placement')
+        }
+        const beforeInvalid = s().furniture
+        s().moveFurniture(item.id, 2 * dx, 2 * dz)
+        assert.deepEqual(s().furniture, beforeInvalid, 'actual solid wall still blocks furniture')
+        s().moveFurniture(item.id, 5, 5)
+        assert.deepEqual(s().furniture, beforeInvalid, 'room boundary is still enforced')
+      }
+    }
+  }
   const draftHome = architectureToHome(plan)
   const recognizedDraft = importArchitecturalFurniture(draftHome, 'DRAFT', 85, false).furniture
   assert.ok(recognizedDraft.length)

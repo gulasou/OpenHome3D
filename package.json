@@ -53,7 +53,12 @@
     "smoke:panorama": "node scripts/test-panorama.mjs",
     "smoke:panorama:ui": "node scripts/test-panorama-ui.mjs",
     "smoke:walk": "node scripts/test-walkthrough.mjs",
-    "smoke:walk:ui": "node scripts/test-walkthrough-ui.mjs"
+    "smoke:walk:ui": "node scripts/test-walkthrough-ui.mjs",
+    "smoke:wall-color:ui": "node scripts/test-wall-color-ui.mjs",
+    "smoke:wall-mount": "node scripts/test-wall-mount.mjs",
+    "smoke:wall-mount:ui": "node scripts/test-wall-mount-ui.mjs",
+    "smoke:wall-texture": "node scripts/test-wall-texture.mjs",
+    "smoke:wall-texture:ui": "node scripts/test-wall-texture-ui.mjs"
   },
   "dependencies": {
     "@react-three/drei": "10.7.7",

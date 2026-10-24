@@ -4,6 +4,8 @@ import { useStore } from '../state/store'
 import { getModel, type FurnitureInstance, type ParamSpec } from '../models/registry'
 import { REFPHOTO_KEY } from '../lib/thumbnails'
 import { useUI } from './uiStore'
+import { canWallMount } from '../gen/wallMount'
+import { useWallMountDraft } from '../state/wallMountDraft'
 import { Checkbox, GhostButton, NumberInput, Section, Slider } from './components'
 
 interface Photo {
@@ -92,6 +94,7 @@ function SelectionView({
   const resetShape = useStore((s) => s.resetShape)
   const setFurnitureLocked = useStore((s) => s.setFurnitureLocked)
   const pushToast = useUI((s) => s.pushToast)
+  const mounting = useWallMountDraft(s => s.target?.id === inst.id)
   const fileRef = useRef<HTMLInputElement>(null)
   const [photos, setPhotos] = useRefPhotos(inst)
   const addedPhotoUrls = useRef<string[]>([])
@@ -115,12 +118,22 @@ function SelectionView({
       <div className="sel-name">{inst.label}</div>
       <div className="sel-source">{isParametric ? '内建 built-in' : '导入模型 imported model'}</div>
 
-      <Checkbox
+      {canWallMount(inst.modelId) && <div className="wall-mount-controls">
+        <GhostButton onClick={() => useWallMountDraft.getState().start(inst.id)}>{inst.wallMount ? '重新选墙 Choose wall' : '挂到墙上 Mount on wall'}</GhostButton>
+        {mounting && <><p className="caption">在 3D 中指向所属房间的墙面，绿色预览可点击安装。</p><GhostButton onClick={() => useWallMountDraft.getState().stop()}>取消安装 Cancel</GhostButton></>}
+        {inst.wallMount && <>
+          <NumberInput label="底部离地高度（米）" value={inst.wallMount.bottom} min={0} step={.05} onCommit={bottom => useStore.getState().mountFurniture(inst.id, { ...inst.wallMount!, bottom })} />
+          <GhostButton onClick={() => useStore.getState().unmountFurniture(inst.id)}>取消壁挂 Place on floor</GhostButton>
+          <p className="caption">拖动可沿墙移动，朝向自动跟随墙面；换一换时保留。</p>
+        </>}
+      </div>}
+      {!inst.wallMount && <><Checkbox
         label="换一换时保留 Keep on shuffle"
         checked={inst.source !== 'generated' || !!inst.locked}
         onChange={(locked) => setFurnitureLocked(inst.id, locked)}
       />
       <p className="caption">手工调整后自动保留。取消勾选可参与重排。<br />Edits are kept. Uncheck to regenerate.</p>
+      </>}
 
       <div className="lbl" style={{ marginBottom: 5 }}>
         参考照片 Reference photos
