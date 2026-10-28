@@ -18,12 +18,13 @@ const meshes = page => page.evaluate(() => {
   const group = scene.getObjectByName('editor-level') ?? scene.children.find(o => o.name.startsWith('panorama-level:'))
   const result = []
   group?.traverse(o => {
-    if (o.isMesh && o.material.color) result.push({ id: o.uuid, geometry: o.geometry.uuid, color: o.material.color.getHexString() })
+    const material = Array.isArray(o.material) ? o.material[0] : o.material
+    if (o.isMesh && material.color) result.push({ id: o.uuid, geometry: o.geometry.uuid, color: material.color.getHexString() })
   })
   return result
 })
 try {
-  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844, isMobile: true, hasTouch: true }, { width: 844, height: 390, isMobile: true, hasTouch: true }]) {
+  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844, isMobile: true, hasTouch: true }, { width: 844, height: 390, isMobile: true, hasTouch: true }].filter(v => !process.env.DESKTOP_ONLY || !v.isMobile)) {
     const context = await browser.createBrowserContext(), page = await context.newPage()
     try {
       await page.setViewport(viewport)
@@ -55,7 +56,7 @@ try {
         assert.ok(bounds.height >= 44)
         await paint(page, '#6fa8dc')
         await page.waitForFunction(() => window.__store.getState().wallColor === '#6fa8dc')
-        await page.waitForFunction(() => { let found = false; window.__three.get().scene.traverse(o => { if (o.isMesh && o.material.color?.getHexString() === '6fa8dc') found = true }); return found })
+        await page.waitForFunction(() => { let found = false; window.__three.get().scene.traverse(o => { const m = Array.isArray(o.material) ? o.material[0] : o.material; if (o.isMesh && m.color?.getHexString() === '6fa8dc') found = true }); return found })
         const after = await meshes(page)
         assert.deepEqual(after.map(({ id, geometry }) => [id, geometry]), before.map(({ id, geometry }) => [id, geometry]), 'paint preserves meshes and geometry')
         const changed = after.filter((m, i) => m.color !== before[i].color)

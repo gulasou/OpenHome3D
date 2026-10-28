@@ -19,6 +19,7 @@ export function validateArchitecture(plan: ArchitecturalPlan): void {
   identities(plan.openings); identities(plan.furniture)
   requireValue(levels.size && spaces.size, 'No levels/spaces')
   for (const l of plan.levels) requireValue(finite(l.elevation) && finite(l.height) && l.height > 0, `Invalid level ${l.id}`)
+  for (const l of plan.levels) requireValue(l.floorRepair === undefined || typeof l.floorRepair === 'boolean', `Invalid floor repair ${l.id}`)
   for (const r of plan.spaces) requireValue(levels.has(r.levelId) && ['room','balcony','void','stair','ledge'].includes(r.kind) && Array.isArray(r.polygon) && r.polygon.every(point) && isSimplePolygon(r.polygon) && polygonArea(r.polygon) > .01, `Invalid space polygon ${r.id}`)
   for (const s of plan.spaces) if(s.surfaceHeight !== undefined) requireValue(finite(s.surfaceHeight) && s.surfaceHeight > 0, `Invalid platform height ${s.id}`)
   for (const s of plan.spaces) if(s.stair) {

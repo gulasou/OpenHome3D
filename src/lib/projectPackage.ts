@@ -10,6 +10,7 @@ import { isWallColor, SHELL } from '../models/palette'
 import { loadWallTexture, readWallTextureImage, rememberWallTexture, validTextureWidth, WALL_TEXTURE_PREFIX } from './wallTexture'
 import { architecturalFurnitureFits, canonicalArchitecturalHome } from '../gen/architecturalFurniture'
 import { resolveWallFurniture } from '../gen/wallMount'
+import { validateRoomFinishes, finishColors, type RoomFinish, type RoomFinishes } from '../state/roomFinishes'
 
 const FORMAT = 'home3d-cartoon'
 const VERSION = 1
@@ -21,6 +22,10 @@ interface ProjectPackage {
   scene: Omit<CompleteProjectState, 'uploads' | 'wallTexture' | 'floorTexture'>
   floorTexture?: { image: string; widthM: number } | null
   wallTexture?: { image: string; widthM: number } | null
+  roomFinishes?: Record<string, Omit<RoomFinish, 'wallTexture' | 'floorTexture'> & {
+    wallTexture?: { image: string; widthM: number } | null
+    floorTexture?: { image: string; widthM: number } | null
+  }>
   models: PackedModel[]
   photos: PackedPhoto[]
 }
@@ -56,6 +61,7 @@ function sceneFields(s: ProjectPackage['scene']): ProjectPackage['scene'] {
     wallHeight: s.wallHeight, cutawayWalls: s.cutawayWalls, floorSlab: s.floorSlab,
     wallColor: s.wallColor ?? SHELL.wall,
     floorColor: s.floorColor ?? SHELL.floor,
+    roomFinishes: finishColors(s.roomFinishes ?? {}),
     windows: s.windows, doorLeaves: s.doorLeaves, showFurniture: s.showFurniture,
     projection: s.projection, moveGrid: s.moveGrid, planImageUrl: s.planImageUrl,
   }
@@ -92,7 +98,16 @@ export async function exportCompleteProject(): Promise<string> {
   const scene = sceneFields({ ...s, planImageUrl })
   const wallTexture = s.wallTexture ? { image: (await loadWallTexture(s.wallTexture.key)).data, widthM: s.wallTexture.widthM } : null
   const floorTexture = s.floorTexture ? { image: (await loadWallTexture(s.floorTexture.key)).data, widthM: s.floorTexture.widthM } : null
-  return JSON.stringify({ format: FORMAT, version: VERSION, scene, models, photos, wallTexture, floorTexture } satisfies ProjectPackage)
+  const roomFinishes: ProjectPackage['roomFinishes'] = {}
+  for (const [id, f] of Object.entries(s.roomFinishes)) {
+    const packed: NonNullable<ProjectPackage['roomFinishes']>[string] = { ...finishColors({ [id]: f })[id] }
+    for (const field of ['wallTexture', 'floorTexture'] as const) {
+      const ref = f[field]
+      if (ref !== undefined) packed[field] = ref ? { image: (await loadWallTexture(ref.key)).data, widthM: ref.widthM } : null
+    }
+    roomFinishes[id] = packed
+  }
+  return JSON.stringify({ format: FORMAT, version: VERSION, scene, models, photos, wallTexture, floorTexture, roomFinishes } satisfies ProjectPackage)
 }
 
 /** Reject incomplete packages before writing any assets or replacing the current scene. */
@@ -167,6 +182,22 @@ export async function importCompleteProject(json: string): Promise<void> {
   const modelIds = new Map(p.models.map(model => [model.def.id, `upload:${uid()}`]))
   const instanceIds = new Map(p.scene.furniture.map(f => [f.id, uid()]))
   const entries: [IDBValidKey, Blob | string][] = []
+  const roomFinishes: RoomFinishes = {}
+  requireValue(p.roomFinishes === undefined || p.roomFinishes && typeof p.roomFinishes === 'object' && !Array.isArray(p.roomFinishes), 'room finishes')
+  for (const [id, packed] of Object.entries(p.roomFinishes ?? {})) {
+    requireValue(packed && typeof packed === 'object' && !Array.isArray(packed), 'room finish')
+    const finish = { ...packed } as RoomFinish
+    for (const field of ['wallTexture', 'floorTexture'] as const) {
+      const ref = packed[field]
+      if (ref != null) {
+        requireValue(validTextureWidth(ref.widthM), 'room texture width')
+        const image = await readWallTextureImage(ref.image), key = `${WALL_TEXTURE_PREFIX}${uid()}`
+        entries.push([key, image.data]); finish[field] = { key, widthM: ref.widthM }
+      }
+    }
+    roomFinishes[id] = finish
+  }
+  validateRoomFinishes(roomFinishes, p.scene.home)
   if (floorTexture && floorImage) entries.push([floorTexture.key, floorImage.data])
   if (wallTexture && textureImage) entries.push([wallTexture.key, textureImage.data])
   const uploads: ModelDef[] = []
@@ -198,5 +229,5 @@ export async function importCompleteProject(json: string): Promise<void> {
   if (wallTexture && textureImage) rememberWallTexture(wallTexture.key, textureImage)
   if (floorTexture && floorImage) rememberWallTexture(floorTexture.key, floorImage)
   const furniture = p.scene.furniture.map(f => ({ ...f, id: instanceIds.get(f.id)!, modelId: modelIds.get(f.modelId) ?? f.modelId }))
-  useStore.getState().restoreCompleteProject({ ...sceneFields(p.scene), wallTexture, floorTexture, furniture, uploads })
+  useStore.getState().restoreCompleteProject({ ...sceneFields(p.scene), roomFinishes, wallTexture, floorTexture, furniture, uploads })
 }

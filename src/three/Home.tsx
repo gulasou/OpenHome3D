@@ -11,6 +11,8 @@ import { toonGradientMap } from '../lib/toon'
 import { WallMaterial } from './WallTexture'
 import { wallTextureUV } from './wallTextureUV'
 import { useWallMountDraft } from '../state/wallMountDraft'
+import { finishGeometry, type FinishSurface } from './finishGeometry'
+import FinishMaterials from './FinishMaterials'
 
 const SILL = 0.55
 const WIN_TOP = 2.4
@@ -26,6 +28,7 @@ function WallMesh({
   color = SHELL.wall,
   wall = false,
   floor = false,
+  finish,
 }: {
   geometry?: THREE.BufferGeometry
   args?: [number, number, number]
@@ -33,6 +36,7 @@ function WallMesh({
   color?: string
   wall?: boolean
   floor?: boolean
+  finish?: FinishSurface
 }) {
   const [w, h, d] = args ?? [], [x, y, z] = position
   const box = useMemo(() => {
@@ -41,9 +45,14 @@ function WallMesh({
     return wall || floor ? wallTextureUV(result, [x, y, z]) : result
   }, [w, h, d, wall, floor, x, y, z])
   useEffect(() => () => box?.dispose(), [box])
+  const home = useStore(s => s.home), source = geometry ?? box
+  const finishKey = JSON.stringify(finish)
+  const finished = useMemo(() => source && (floor || finish) ? finishGeometry(source, home, floor ? { floor, offset: [x,y,z] } : finish!) : null,
+    [source, home, floor, x, y, z, finishKey])
+  useEffect(() => () => finished?.dispose(), [finished])
   return (
-    <mesh castShadow receiveShadow geometry={geometry ?? box} position={position}>
-      {wall || floor ? <WallMaterial color={color} floor={floor} /> : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
+    <mesh castShadow receiveShadow geometry={finished ?? source} position={position}>
+      {finished ? <FinishMaterials geometry={finished} color={color} floor={floor} /> : wall || floor ? <WallMaterial color={color} floor={floor} /> : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
       <Edges threshold={20} lineWidth={1} color={EDGE} />
     </mesh>
   )
@@ -122,12 +131,14 @@ function Partition({ room, wallHeight }: { room: RoomDef; wallHeight: number }) 
         <>
           <WallMesh
             wall
+            finish={{ partitionRoom: room.id }}
             color={wallColor}
             args={[partLen - 0.8 - 0.12, partitionHeight, WALL_T]}
             position={[partX0 + (partLen - 0.8 - 0.12) / 2, partitionHeight / 2, 0]}
           />
           <WallMesh
             wall
+            finish={{ partitionRoom: room.id }}
             color={wallColor}
             args={[0.12, partitionHeight, WALL_T]}
             position={[partX0 + partLen - 0.06, partitionHeight / 2, 0]}
@@ -146,6 +157,7 @@ function Partition({ room, wallHeight }: { room: RoomDef; wallHeight: number }) 
       ) : (
         <WallMesh
           wall
+          finish={{ partitionRoom: room.id }}
           color={wallColor}
           args={[partLen, partitionHeight, WALL_T]}
           position={[partX0 + partLen / 2, partitionHeight / 2, 0]}
@@ -260,7 +272,8 @@ export default function Home({ capture = false, walking = false }: { capture?: b
             position={[px, 0, pz]}
             rotation-y={rotY}
           >
-            <WallMesh wall geometry={geoms[i]} position={[0, 0, 0]} color={wallColor} />
+            <WallMesh wall finish={seg.height === wallHeight ? { wall: { start: seg.from, end: seg.to, thickness: WALL_T } } : undefined}
+              geometry={geoms[i]} position={[0, 0, 0]} color={wallColor} />
 
             {/* door leaves, hinged at the gap start (kind 'open' has no leaf) */}
             {!walking && (capture || doorLeaves) &&

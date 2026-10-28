@@ -1,6 +1,6 @@
 /** Metric architectural geometry. x east, z image-down/south; wall axes are centerlines. */
 export type PlanPoint = [number, number]
-export interface ArchitecturalLevel { id: string; name: string; elevation: number; height: number }
+export interface ArchitecturalLevel { id: string; name: string; elevation: number; height: number; floorRepair?: boolean }
 export interface ArchitecturalSpace {
   id: string; name: string; type: string; levelId: string
   polygon: PlanPoint[]; kind: 'room' | 'balcony' | 'void' | 'stair' | 'ledge'

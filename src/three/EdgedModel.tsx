@@ -25,6 +25,8 @@ interface FlatMesh {
   position: THREE.Vector3
   quaternion: THREE.Quaternion
   scale: THREE.Vector3
+  morphTargetInfluences?: number[]
+  morphTargetDictionary?: Record<string, number>
   edgeThreshold: number
   /** geometry too smooth for EdgesGeometry at any sane threshold — use hull outline */
   outlineOnly: boolean
@@ -106,6 +108,9 @@ export default function EdgedModel({ url, footprint, selected, hang }: EdgedMode
         position,
         quaternion,
         scale,
+        // Rebuilt meshes need the source shape-key weights, not only its geometry.
+        morphTargetInfluences: m.morphTargetInfluences?.slice(),
+        morphTargetDictionary: m.morphTargetDictionary ? { ...m.morphTargetDictionary } : undefined,
         ...edgeModeFor(m.geometry),
       })
     })
@@ -130,7 +135,8 @@ export default function EdgedModel({ url, footprint, selected, hang }: EdgedMode
     <group position={offset} scale={scaleFactor}>
       {meshes.map((m) => (
         <group key={m.key} position={m.position} quaternion={m.quaternion} scale={m.scale}>
-          <mesh geometry={m.geometry} material={selected ? selectedMaterial : m.material} castShadow receiveShadow>
+          <mesh geometry={m.geometry} material={selected ? selectedMaterial : m.material}
+            morphTargetInfluences={m.morphTargetInfluences} morphTargetDictionary={m.morphTargetDictionary} castShadow receiveShadow>
             {m.outlineOnly ? (
               <Outlines thickness={1} color={selected ? SELECT_EDGE : EDGE} />
             ) : (

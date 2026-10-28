@@ -44,6 +44,8 @@ IndexedDB 键约定：
 
 地板复用上述图片存储与处理，独立使用 `floorTexture:{key,widthM}|null` 状态、撤销记录及工程包顶层 `floorTexture:{image,widthM}`；旧包/轻量布局导入清空贴图。地板 UV 使用世界 X/Z 米制坐标，墙面/地板各自共享纹理并释放 GPU 资源，采集等待两者就绪。
 
+房间装修使用 `roomFinishes[roomId]` 覆盖墙/地颜色及贴图：缺省继承整套，贴图 `null` 明确纯色。纳入历史与持久化；完整包顶层同名字段内嵌图片，轻量布局只保留颜色。`finishGeometry` 在既有表面拆分材质组，不改变楼板覆盖、门窗洞口或碰撞；共用墙按侧面及沿墙区间归属，未归属区域用整套默认。全景等待当前楼层引用的全部纹理。回归：`smoke:finishes` / `smoke:finishes:ui`。
+
 ## 布局与结构
 
 - `generateLayout` 只依赖传入的 `LayoutOpts`（房型、种子、salt、尺寸、密度、模型集，以及可选的 `doors/preserved/decorOnly`），相同输入必须产生相同输出。store 传入的房间 seed 为 `${seed}@${room.id}`，`RoomDef.salt` 为单房间重排计数。引擎 id `f1…` 由 store 加 `${roomId}:` 前缀，合并保留件时保证唯一，用户操作 id 用 `uid()`。

@@ -10,6 +10,11 @@ fixture.walls.push({ id: 'diagonal', levelId: 'L2', start: [600, 700], end: [900
 fixture.openings.push({ id: 'diagonal-window', wallId: 'diagonal', kind: 'window', offset: 210, width: 100, sill: .8, height: 1.2, operation: 'fixed', hinge: 'start', swing: 1 })
 const browser = await launchBrowser()
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+const seedEmpty = page => page.evaluateOnNewDocument(() => {
+  if (!localStorage.getItem('openhome3d')) localStorage.setItem('openhome3d', JSON.stringify({ version: 2, state: {
+    home: { rooms: [{ id:'empty',name:'Test',type:'living',rect:{x:0,z:0,w:4,d:4},salt:0,partitionHeight:0 }],openings:[] },furniture:[],
+  } }))
+})
 const ref = page => page.evaluate(() => window.__store.getState().wallTexture)
 async function click(page, text, root = 'body') {
   const h = await page.evaluateHandle(({ text, root }) => [...document.querySelectorAll(`${root} button`)].find(b => b.textContent.includes(text)), { text, root })
@@ -31,22 +36,24 @@ async function upload(page, path) {
 const inspect = page => page.evaluate(() => {
   const walls = [], other = []
   window.__three.get().scene.traverse(o => {
-    if (!o.isMesh || !o.material.color) return
-    if (o.material.map && !o.material.userData.shared) {
+    const material = Array.isArray(o.material) ? o.material[0] : o.material
+    if (!o.isMesh || !material.color) return
+    if (material.map && !material.userData.shared) {
       const { position: p, normal: n, uv } = o.geometry.attributes, front = [...Array(p.count).keys()].filter(i => n.getZ(i) > .99)
       const origin = front[0], metric = front.every(i => Math.abs(uv.getX(i) - uv.getX(origin) - (p.getX(i) - p.getX(origin))) < 1e-5 && Math.abs(uv.getY(i) - uv.getY(origin) - (p.getY(i) - p.getY(origin))) < 1e-5)
       const m = o.matrixWorld.elements
-      walls.push({ geometry: o.geometry.uuid, map: o.material.map.uuid, repeat: o.material.map.repeat.toArray(), color: o.material.color.getHexString(), opaque: !o.material.transparent, size: [o.material.map.image.naturalWidth, o.material.map.image.naturalHeight], uv: !!uv, metric, diagonal: Math.abs(m[0]) > .1 && Math.abs(m[2]) > .1 })
+      walls.push({ geometry: o.geometry.uuid, map: material.map.uuid, repeat: material.map.repeat.toArray(), color: material.color.getHexString(), opaque: !material.transparent, size: [material.map.image.naturalWidth, material.map.image.naturalHeight], uv: !!uv, metric, diagonal: Math.abs(m[0]) > .1 && Math.abs(m[2]) > .1 })
     }
-    else other.push([o.uuid, o.material.color.getHexString()])
+    else other.push([o.uuid, material.color.getHexString()])
   })
   return { walls, other }
 })
 try {
-  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844, isMobile: true, hasTouch: true }, { width: 844, height: 390, isMobile: true, hasTouch: true }]) {
+  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844, isMobile: true, hasTouch: true }, { width: 844, height: 390, isMobile: true, hasTouch: true }].filter(v => !process.env.DESKTOP_ONLY || !v.isMobile)) {
     const context = await browser.createBrowserContext(), page = await context.newPage()
     try {
       await page.setViewport(viewport)
+      await seedEmpty(page)
       let aiWrites = 0
       const errors = await preparePage(page, request => {
         if (request.method() !== 'GET') aiWrites++
@@ -109,7 +116,7 @@ try {
         assert.deepEqual(resized.other, rendered.other, 'floors, frames and other materials do not change')
         await page.evaluate(() => {
           window.__disposedTexture = false
-          window.__three.get().scene.traverse(o => { if (o.isMesh && o.material.map) o.material.map.addEventListener('dispose', () => { window.__disposedTexture = true }) })
+          window.__three.get().scene.traverse(o => { if (o.isMesh) for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.map?.addEventListener('dispose', () => { window.__disposedTexture = true }) })
         })
         const second = await upload(page, paths[1])
         assert.equal(second.widthM, 1)
@@ -191,7 +198,7 @@ try {
             if (camera.parent?.type === 'CubeCamera') {
               if (!released) throw Error('capture did not wait for image decode')
               if (!scene.getObjectByName('wall-texture-assets')?.userData.ready) throw Error('texture not ready at capture')
-              let textured = false; scene.traverse(o => { if (o.isMesh && o.material.map) textured = true })
+              let textured = false; scene.traverse(o => { if (o.isMesh && (Array.isArray(o.material) ? o.material : [o.material]).some(m => m.map)) textured = true })
               if (!textured) throw Error('wall texture missing at capture')
               faces++
             }
@@ -208,6 +215,7 @@ try {
       // Import into a second browser context proves portability without the original asset key.
       const importedContext = await browser.createBrowserContext(), imported = await importedContext.newPage()
       try {
+        await seedEmpty(imported)
         const importErrors = await preparePage(imported)
         await imported.goto(appUrl(), { waitUntil: 'networkidle0' }); await imported.waitForSelector('.loading-veil', { hidden: true })
         await imported.evaluate(async data => (await import('/src/lib/projectPackage.ts')).importCompleteProject(data), packed)

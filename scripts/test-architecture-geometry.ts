@@ -227,6 +227,26 @@ check('Complete floor fills untraced interior inside exterior walls and preserve
   assert.ok(floor.every(piece => !pointInPolygon([2, 2], piece)), 'exterior concave notch remains empty')
   near(area(floor), 8.64)
 })
+check('Manual repair closes wider wall seams but preserves openings, exterior corners and unrelated room gaps', () => {
+  const space: ArchitecturalSpace = { id: 'r', name: 'Room', type: 'living', kind: 'room', levelId: 'l', polygon: rectangle(0, 0, 2, 4) }
+  for (const angle of [0, Math.PI / 4]) {
+    const rotate = ([x, z]: PlanPoint): PlanPoint => [x * Math.cos(angle) - z * Math.sin(angle), x * Math.sin(angle) + z * Math.cos(angle)]
+    const room = { ...space, polygon: space.polygon.map(rotate) }
+    const side: ArchitecturalWall = { ...wall, start: rotate([2.22, 0]), end: rotate([2.22, 4]) }
+    near(area(architecturalFloorPieces([room], [side], 0.01)), 8.8)
+    const repaired = architecturalFloorPieces([room], [side], 0.01, true)
+    near(area(repaired), 9.28)
+    assert.ok(repaired.some(piece => pointInPolygon(rotate([2.06, 2]), piece)))
+    assert.ok(repaired.every(piece => !pointInPolygon(rotate([2.06, -0.1]), piece)))
+    for (const kind of ['void', 'stair', 'ledge'] as const) {
+      const opening: ArchitecturalSpace = { ...space, id: kind, kind, polygon: rectangle(1.9, 1, 0.5, 1).map(rotate), stair: { connection: 'down' } }
+      assert.ok(architecturalFloorPieces([room, opening], [side], 0.01, true).every(piece => !pointInPolygon(rotate([2.06, 1.5]), piece)))
+    }
+    const far = { ...side, start: rotate([2.5, 0]), end: rotate([2.5, 4]) }
+    near(area(architecturalFloorPieces([room], [far], 0.01, true)), 8.8)
+  }
+  near(area(architecturalFloorPieces([space, { ...space, id: 'neighbor', polygon: rectangle(2.12, 0, 2, 4) }], [], 0.01, true)), 16)
+})
 check('Raised ledge is excluded from floor union even when a room overlaps it', () => {
   const room: ArchitecturalSpace = { id: 'room', name: 'Room', type: 'bedroom', levelId: 'l', kind: 'room', polygon: rectangle(0, 0, 4, 4) }
   const ledge: ArchitecturalSpace = { ...room, id: 'ledge', kind: 'ledge', surfaceHeight: 0.65, polygon: rectangle(0, 3, 4, 1.5) }

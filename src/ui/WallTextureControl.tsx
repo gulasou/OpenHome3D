@@ -4,10 +4,16 @@ import { useStore } from '../state/store'
 import { uid } from '../lib/prng'
 import { loadWallTexture, prepareWallTexture, rememberWallTexture, WALL_TEXTURE_PREFIX } from '../lib/wallTexture'
 import { NumberInput } from './components'
+import type { WallTextureRef } from '../lib/wallTexture'
 
-export default function WallTextureControl({ floor = false }: { floor?: boolean }) {
+export default function WallTextureControl({ floor = false, roomId }: { floor?: boolean; roomId?: string }) {
   const field = floor ? 'floorTexture' : 'wallTexture', label = floor ? '地板' : '墙面'
-  const texture = useStore(s => s[field]), setTexture = useStore(s => floor ? s.setFloorTexture : s.setWallTexture)
+  const texture = useStore(s => roomId && s.roomFinishes[roomId]?.[field] !== undefined ? s.roomFinishes[roomId][field] : s[field])
+  const setTexture = (value: WallTextureRef | null) => {
+    const s = useStore.getState()
+    if (roomId) s.setRoomFinish(roomId, { [field]: value })
+    else (floor ? s.setFloorTexture : s.setWallTexture)(value)
+  }
   const file = useRef<HTMLInputElement>(null), request = useRef(0)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [preview, setPreview] = useState('')
   useEffect(() => () => { request.current++ }, [])
@@ -29,7 +35,7 @@ export default function WallTextureControl({ floor = false }: { floor?: boolean 
       // Keep immutable images for undo; only their current reference survives reload.
       await set(key, prepared.data)
       const now = useStore.getState()
-      if (token !== request.current || now[field] !== before[field] || now.home !== before.home) {
+      if (token !== request.current || now[field] !== before[field] || now.home !== before.home || roomId && now.roomFinishes[roomId] !== before.roomFinishes[roomId]) {
         await del(key); return
       }
       rememberWallTexture(key, prepared)

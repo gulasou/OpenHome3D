@@ -10,6 +10,11 @@ try {
   const page = await browser.newPage()
   await page.setViewport({ width: 1440, height: 1000 })
   const errors = await preparePage(page)
+  await page.evaluateOnNewDocument(() => {
+    if (!localStorage.getItem('openhome3d')) localStorage.setItem('openhome3d', JSON.stringify({ version: 2, state: {
+      home: { rooms: [{ id: 'r', name: 'Test', type: 'living', rect: { x: 0, z: 0, w: 4, d: 4 }, salt: 0, partitionHeight: 0 }], openings: [] }, furniture: [],
+    } }))
+  })
   await page.goto(appUrl(), { waitUntil: 'networkidle0' })
   await page.waitForSelector('.loading-veil', { hidden: true })
   for (const complete of [false, true]) for (const angle of [0, Math.PI / 4]) {
@@ -56,6 +61,68 @@ try {
     await new Promise(resolve => setTimeout(resolve, 700))
     await page.screenshot({ path: resolve(output, `${complete ? 'complete-' : ''}${angle ? 'diagonal' : 'straight'}.png`) })
   }
+  await page.evaluate(() => {
+    const plan = structuredClone(window.__store.getState().home.architecture)
+    plan.spaces = [{ ...plan.spaces[0], polygon: [[0,0],[2,0],[2,4],[0,4]] },
+      { ...plan.spaces[2], polygon: [[1.9,0.5],[2.3,0.5],[2.3,1.5],[1.9,1.5]] }]
+    plan.walls = [{ ...plan.walls[0], start: [2.22,0], end: [2.22,4] }]
+    window.__store.getState().setArchitecture(plan)
+  })
+  const repairedFloorAt = async (z = 2) => page.evaluate(async z => {
+    const { Raycaster, Vector3 } = await import('/node_modules/three/build/three.module.js')
+    const root = window.__three.get().scene.getObjectByName('architecture:L'), meshes = []
+    root.updateWorldMatrix(true, true)
+    root.traverse(object => { if (object.type === 'Mesh') meshes.push(object) })
+    return new Raycaster(new Vector3(2.06,0.3,z), new Vector3(0,-1,0)).intersectObjects(meshes, false).some(hit => Math.abs(hit.point.y) < 1e-6)
+  }, z)
+  await new Promise(resolve => setTimeout(resolve, 400))
+  assert.equal(await repairedFloorAt(), false, 'wide wall seam is visible before repair')
+  await page.click('button[title="显示 Display"]')
+  await page.click('button[title^="修补当前楼层"]')
+  await page.waitForFunction(() => window.__store.getState().home.architecture.levels[0].floorRepair === true)
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.equal(await repairedFloorAt(), true, 'repair button fills the actual rendered gap')
+  assert.equal(await repairedFloorAt(1), false, 'button preserves the explicit void')
+  await page.screenshot({ path: resolve(output, 'repair-button.png') })
+  await page.keyboard.press('Escape')
+  await page.click('button[title*="Undo"]')
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.equal(await repairedFloorAt(), false, 'undo removes manual patch')
+  await page.click('button[title*="Redo"]')
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.equal(await repairedFloorAt(), true)
+  await page.reload({ waitUntil: 'networkidle0' })
+  await page.waitForFunction(() => !!window.__three?.get().scene.getObjectByName('architecture:L'))
+  assert.equal(await repairedFloorAt(), true, 'repair survives refresh')
+  const beforeWalk = await page.evaluate(() => window.__store.getState().exportProject())
+  const walkButton = await page.evaluateHandle(() => [...document.querySelectorAll('.topbar button')].find(b => b.textContent.includes('自由漫游')))
+  await walkButton.asElement().click()
+  await walkButton.dispose()
+  await page.waitForFunction(() => !!document.querySelector('.walk-viewer canvas')?.dataset.walkPosition, { timeout: 60000 })
+  await page.focus('.walk-viewer canvas')
+  for (let i = 0; i < 13; i++) await page.keyboard.press('ArrowRight')
+  for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowDown')
+  const target = await page.evaluate(async () => {
+    const { PerspectiveCamera, Vector3 } = await import('/node_modules/three/build/three.module.js')
+    const canvas = document.querySelector('.walk-viewer canvas'), b = canvas.getBoundingClientRect()
+    const p = JSON.parse(canvas.dataset.walkPosition), yaw = 13 * .12, pitch = -.18 - 7 * .12
+    const camera = new PerspectiveCamera(Number(canvas.dataset.walkFov), b.width / b.height, .03, 1000)
+    camera.position.set(p[0], 1.6, p[1])
+    camera.lookAt(new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).add(camera.position))
+    camera.updateMatrixWorld()
+    const v = new Vector3(2.06, 0, 2).project(camera)
+    return { x: b.x + (v.x + 1) * b.width / 2, y: b.y + (1 - v.y) * b.height / 2 }
+  })
+  await page.mouse.click(target.x, target.y)
+  await page.waitForFunction(() => document.querySelector('.walk-viewer canvas')?.dataset.walkMoving === 'true')
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.walk-viewer canvas'), p = JSON.parse(canvas.dataset.walkPosition)
+    return canvas.dataset.walkMoving === 'false' && Math.hypot(p[0] - 2.06, p[1] - 2) < .01
+  }, { timeout: 20000 })
+  await page.screenshot({ path: resolve(output, 'walk-repaired-floor.png') })
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.walk-dialog', { hidden: true })
+  assert.equal(await page.evaluate(() => window.__store.getState().exportProject()), beforeWalk, 'walking on the patch does not change the project')
   assert.deepEqual(errors, [])
-  console.log('Floor UI: complete outline, straight/diagonal thresholds, slab thickness, texture coordinates, voids and exterior passed')
+  console.log('Floor UI: complete outline, repair, undo, reload and walking to the repaired floor passed')
 } finally { await browser.close() }

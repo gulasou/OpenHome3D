@@ -1,5 +1,6 @@
 import { useStore } from '../state/store'
 import { homeAABB, homeForRoomLevel } from '../state/home'
+import { useUI } from '../ui/uiStore'
 
 /**
  * Toon lighting: warm sky / soft lavender ground hemisphere fill (the lavender
@@ -13,22 +14,26 @@ export default function Lights({ levelId }: { levelId?: string }) {
   const roomId = levelId ? home.architecture?.spaces.find(s => s.levelId === levelId)?.id ?? activeRoomId : activeRoomId
   const aabb = homeAABB(homeForRoomLevel(home,roomId))
   const extent = Math.max(aabb.w, aabb.d) + 2
+  const lighting = useUI(s => s.lighting)
+  const angle = lighting.direction * Math.PI / 180
+  const x = -(extent + 5), z = extent * .35
 
   return (
     <>
-      <hemisphereLight args={['#FFF6E8', '#D9C8E8', 1.35]} />
+      <hemisphereLight name="scene-ambient" args={['#FFF6E8', '#D9C8E8', lighting.ambient]} />
       <directionalLight
-        position={[-(extent + 5), 9, extent * 0.35]}
-        intensity={2.2}
-        color="#FFF2DF"
-        castShadow
+        name="scene-sun"
+        position={[x * Math.cos(angle) + z * Math.sin(angle), lighting.height, z * Math.cos(angle) - x * Math.sin(angle)]}
+        intensity={lighting.intensity}
+        color={lighting.color}
+        castShadow={lighting.shadows}
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-extent}
         shadow-camera-right={extent}
         shadow-camera-top={extent}
         shadow-camera-bottom={-extent}
         shadow-camera-near={0.5}
-        shadow-camera-far={40}
+        shadow-camera-far={Math.max(40, Math.hypot(x, lighting.height, z) + extent)}
         shadow-bias={-0.0002}
       />
     </>

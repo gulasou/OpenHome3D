@@ -85,7 +85,7 @@ export default function ProjectFiles() {
             </div>
           </> : <>
             <strong>仅导出布局 Export layout only</strong>
-            <p>将省略 {omittedUploads} 件上传家具，以及图片、墙面/地板贴图、墙高和显示设置；墙色与地板颜色仍会保存。<br />Omits {omittedUploads} uploaded items, images, wall/floor textures, wall height and display settings; wall and floor colours are saved.</p>
+            <p>将省略 {omittedUploads} 件上传家具，以及图片、整套及各房间的墙面/地板贴图和显示设置；整套及各房间颜色仍会保存。<br />Omits {omittedUploads} uploaded items, images, all wall/floor textures and display settings; whole-home and room colours are saved.</p>
             <p className="caption">完整保存请使用「保存工程」。<br />Use Save for a complete project.</p>
             <div className="btn-row">
               <PrimaryButton onClick={() => {

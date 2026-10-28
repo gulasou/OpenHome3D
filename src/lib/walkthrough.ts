@@ -2,7 +2,7 @@ import type { HomeDef } from '../state/home'
 import type { PlanPoint } from '../state/architecture'
 import { footprintOf, getModel, type FurnitureInstance } from '../models/registry'
 import { blocksEye, furnitureSize } from '../gen/wallMount'
-import { clipPolygonHalfPlane, floorPieces, footprintPolygon, pointInPolygon, polygonBoundarySegments, splitWallSolid, wallFootprint, wallLength } from '../gen/architectureGeometry'
+import { architecturalFloorPieces, clipPolygonHalfPlane, floorPieces, footprintPolygon, pointInPolygon, polygonBoundarySegments, splitWallSolid, wallFootprint, wallLength } from '../gen/architectureGeometry'
 import { clampedDoorways, deriveWalls, WALL_T } from '../gen/walls'
 import { tourRooms } from './panorama'
 
@@ -25,26 +25,24 @@ function segmentDistance(a: PlanPoint, b: PlanPoint, c: PlanPoint, d: PlanPoint)
 /** Navigation uses the rendered wall gaps, with door leaves temporarily open. */
 export function createWalkMap(home: HomeDef, furniture: FurnitureInstance[], wallHeight: number, levelId: string) {
   const rooms = tourRooms(home, wallHeight).filter(r => r.levelId === levelId && r.height >= 1.8)
-  const floors = rooms.map(r => r.polygon), obstacles: PlanPoint[][] = []
+  let floors = rooms.map(r => r.polygon)
+  const obstacles: PlanPoint[][] = []
   const doors: { point: PlanPoint; reach: number }[] = []
   const plan = home.architecture
   if (plan) {
-    const walls = plan.walls.filter(w => w.levelId === levelId && wallLength(w) > 1e-7)
+    const spaces = plan.spaces.filter(s => s.levelId === levelId)
+    const walls = plan.walls.filter(w => w.levelId === levelId && wallLength(w) > 1e-7 && w.thickness > 0 && w.height > 0)
+    // Use the same repaired floor as the renderer; original room polygons omit patched corridors.
+    floors = architecturalFloorPieces(spaces, walls, plan.source.scale, plan.levels.find(l => l.id === levelId)?.floorRepair)
     for (const wall of walls) {
       const length = wallLength(wall), ux = (wall.end[0] - wall.start[0]) / length, uz = (wall.end[1] - wall.start[1]) / length
       const footprint = wallFootprint(wall, walls)
-      floors.push(footprint)
       const local = footprint.map(([x, z]): PlanPoint => [(x - wall.start[0]) * ux + (z - wall.start[1]) * uz, -(x - wall.start[0]) * uz + (z - wall.start[1]) * ux])
       // Windows and raised/low openings never become walkable doorways.
       const openings = plan.openings.filter(o => o.wallId === wall.id && o.kind !== 'window' && o.sill <= .01 && o.height >= 1.8)
       for (const opening of openings) {
         const point: PlanPoint = [wall.start[0] + opening.offset * ux, wall.start[1] + opening.offset * uz]
         doors.push({ point, reach: wall.thickness / 2 + STEP * 2 })
-        // Recognized room inner faces can miss the wall face by a few millimeters.
-        const reach = wall.thickness / 2 + .02
-        if ([-1, 1].every(sign => rooms.some(r => pointInPolygon([point[0] - uz * reach * sign, point[1] + ux * reach * sign], r.polygon)))) {
-          floors.push(footprintPolygon(point, opening.width, reach * 2, Math.atan2(-uz, ux)))
-        }
       }
       for (const solid of splitWallSolid(wall, openings).filter(s => s.bottom < 1.8 && s.top > .01)) {
         let polygon = local
@@ -53,7 +51,7 @@ export function createWalkMap(home: HomeDef, furniture: FurnitureInstance[], wal
         obstacles.push(polygon.map(([u, v]) => [wall.start[0] + u * ux - v * uz, wall.start[1] + u * uz + v * ux]))
       }
     }
-    obstacles.push(...plan.spaces.filter(s => s.levelId === levelId && s.kind !== 'room').map(s => s.polygon))
+    obstacles.push(...spaces.filter(s => !rooms.some(r => r.room.id === s.id)).map(s => s.polygon))
   } else {
     for (const wall of deriveWalls(home, wallHeight)) {
       const length = distance(wall.from, wall.to), yaw = wall.axis === 'x' ? 0 : -Math.PI / 2
@@ -95,7 +93,7 @@ export function createWalkMap(home: HomeDef, furniture: FurnitureInstance[], wal
     obstacles.push(footprintPolygon([owner.rect.x + item.position[0], owner.rect.z + item.position[1]], w, d, item.rotationY))
   }
   const covered: PlanPoint[][] = []
-  const pieces = floors.flatMap(polygon => { const result = floorPieces(polygon, covered); covered.push(polygon); return result })
+  const pieces = plan ? floors : floors.flatMap(polygon => { const result = floorPieces(polygon, covered); covered.push(polygon); return result })
   const boundaries = polygonBoundarySegments(pieces)
   const edges = [...boundaries, ...obstacles.flatMap(p => p.map((a, i): [PlanPoint, PlanPoint] => [a, p[(i + 1) % p.length]]))]
   const fits = (p: PlanPoint) => p.every(Number.isFinite) && pieces.some(poly => pointInPolygon(p, poly)) &&

@@ -10,6 +10,11 @@ export interface Toast {
   leaving?: boolean
 }
 
+export const DEFAULT_LIGHTING = {
+  ambient: 1.35, intensity: 2.2, direction: 0, height: 9, color: '#FFF2DF', shadows: true,
+}
+type Lighting = typeof DEFAULT_LIGHTING
+
 interface UIState {
   activeModal: ActiveModal | null
   /** Browser kind to reopen beneath/after the upload modal. */
@@ -23,6 +28,9 @@ interface UIState {
   /** Collapsible Section open state, keyed by section title; session-only. */
   sectionOpen: Record<string, boolean>
   toasts: Toast[]
+  lighting: Lighting
+  setLighting: (patch: Partial<Lighting>) => void
+  resetLighting: () => void
 
   openModal: (m: ActiveModal) => void
   closeModal: () => void
@@ -48,6 +56,9 @@ export const useUI = create<UIState>()((set, get) => ({
   panMode: false,
   sectionOpen: {},
   toasts: [],
+  lighting: { ...DEFAULT_LIGHTING },
+  setLighting: (patch) => set(s => ({ lighting: { ...s.lighting, ...patch } })),
+  resetLighting: () => set({ lighting: { ...DEFAULT_LIGHTING } }),
 
   openModal: (m) =>
     set(m.kind === 'upload' ? { activeModal: m } : { activeModal: m, returnTo: null, forcedBrand: null }),

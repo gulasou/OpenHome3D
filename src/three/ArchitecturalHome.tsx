@@ -7,9 +7,10 @@ import type { ArchitecturalOpening, ArchitecturalPlan, ArchitecturalSpace, Archi
 import { architecturalFloorPieces, architecturalStairSolids, clipPolygonHalfPlane, clipSegmentToPolygon, clipVerticalRange, floorPieces, isConvexPolygon, pointInPolygon, polygonArea, polygonBoundarySegments, splitWallSolid, stairBaseElevation, validateArchitecturalOpening, wallFootprint, wallLength } from '../gen/architectureGeometry'
 import { toonGradientMap } from '../lib/toon'
 import { PALETTE, SHELL } from '../models/palette'
-import { WallMaterial } from './WallTexture'
 import { wallTextureUV } from './wallTextureUV'
 import { useWallMountDraft } from '../state/wallMountDraft'
+import { finishGeometry, type FinishSurface } from './finishGeometry'
+import FinishMaterials from './FinishMaterials'
 
 function Box({ size, position, color = SHELL.wall, glass = false, cutHeight = Infinity }: {
   size: [number, number, number]; position: [number, number, number]; color?: string; glass?: boolean; cutHeight?: number
@@ -31,14 +32,17 @@ function prismGeometry(polygon: PlanPoint[], bottom: number, height: number): TH
   return geometry
 }
 
-function PolygonSolid({ polygon, bottom, height, color = SHELL.wall, wall = false }: { polygon: PlanPoint[]; bottom: number; height: number; color?: string; wall?: boolean }) {
+function PolygonSolid({ polygon, bottom, height, color = SHELL.wall, wall = false, finish }: { polygon: PlanPoint[]; bottom: number; height: number; color?: string; wall?: boolean; finish?: FinishSurface }) {
+  const home = useStore(s => s.home), finishKey = JSON.stringify(finish)
   const geometry = useMemo(() => {
     const result = prismGeometry(polygon, bottom, height)
-    return wall ? wallTextureUV(result) : result
-  }, [polygon, bottom, height, wall])
+    if (wall) wallTextureUV(result)
+    if (finish) { const grouped = finishGeometry(result, home, finish); result.dispose(); return grouped }
+    return result
+  }, [polygon, bottom, height, wall, home, finishKey])
   useEffect(() => () => geometry.dispose(), [geometry])
   return <mesh castShadow receiveShadow geometry={geometry}>
-    {wall ? <WallMaterial color={color} /> : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
+    {wall ? <FinishMaterials geometry={geometry} color={color} /> : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
     <Edges threshold={20} lineWidth={1} color={PALETTE.ink} />
   </mesh>
 }
@@ -62,14 +66,19 @@ function floorGeometry(pieces: PlanPoint[][], boundaries: [PlanPoint, PlanPoint]
   return wallTextureUV(geometry)
 }
 
-function Floor({ pieces, thickness }: { pieces: PlanPoint[][]; thickness: number }) {
+function Floor({ pieces, thickness, levelId }: { pieces: PlanPoint[][]; thickness: number; levelId?: string }) {
   const floorColor = useStore(s => s.floorColor)
+  const home = useStore(s => s.home)
   const boundaries = useMemo(() => polygonBoundarySegments(pieces), [pieces])
-  const geometry = useMemo(() => floorGeometry(pieces, boundaries, thickness), [pieces, boundaries, thickness])
+  const geometry = useMemo(() => {
+    const source = floorGeometry(pieces, boundaries, thickness)
+    if (!levelId) return source
+    const result = finishGeometry(source, home, { floor: true, levelId }); source.dispose(); return result
+  }, [pieces, boundaries, thickness, home, levelId])
   useEffect(() => () => geometry.dispose(), [geometry])
   return <group>
     <mesh geometry={geometry} castShadow receiveShadow>
-      <WallMaterial color={floorColor} floor side={THREE.DoubleSide} />
+      <FinishMaterials geometry={geometry} color={floorColor} floor side={THREE.DoubleSide} />
     </mesh>
     {/* Draw only exposed boundaries: triangulation must not add fictitious floor seams. */}
     {boundaries.map(([a, b], i) => <Line key={i} points={[[a[0], 0.003, a[1]], [b[0], 0.003, b[1]]]} color={PALETTE.ink} lineWidth={1} />)}
@@ -147,7 +156,8 @@ function Wall({ wall, neighbors, openings, spaces, cutaway, windows, doorLeaves,
   return <group ref={group} position={[wall.start[0], 0, wall.start[1]]} rotation-y={Math.atan2(-uz, ux)}>
     {solids.map((rect, i) => wall.kind === 'railing'
       ? <Railing key={i} {...rect} thickness={wall.thickness} />
-      : polygonArea(polygons[i]) > 1e-9 && <PolygonSolid wall key={i} polygon={polygons[i]} bottom={rect.bottom} height={rect.top - rect.bottom} color={wallColor} />)}
+      : polygonArea(polygons[i]) > 1e-9 && <PolygonSolid wall key={i} polygon={polygons[i]} bottom={rect.bottom} height={rect.top - rect.bottom} color={wallColor}
+        finish={{ levelId: wall.levelId, wall: { start: wall.start, end: wall.end, thickness: wall.thickness } }} />)}
     {validOpenings.map(opening => <OpeningLeaf key={opening.id} opening={opening} thickness={wall.thickness} windows={windows} doorLeaves={doorLeaves} cutHeight={cutHeight} />)}
   </group>
 }
@@ -240,15 +250,16 @@ export default function ArchitecturalHome({ plan, levelId, capture = false, walk
   const windows = useStore(s => s.windows)
   const doorLeaves = useStore(s => s.doorLeaves)
   const levelHeight = plan.levels.find(level => level.id === levelId)?.height ?? 3
+  const floorRepair = plan.levels.find(level => level.id === levelId)?.floorRepair ?? false
   const spaces = useMemo(() => plan.spaces.filter(space => space.levelId === levelId), [plan.spaces, levelId])
   const walls = useMemo(() => plan.walls.filter(wall => wall.levelId === levelId && wallLength(wall) > 1e-7 && wall.thickness > 0 && wall.height > 0), [plan.walls, levelId])
   const voids = useMemo(() => spaces.filter(space => space.kind === 'void').map(space => space.polygon), [spaces])
-  const floors = useMemo(() => architecturalFloorPieces(spaces, walls, plan.source.scale), [spaces, walls, plan.source.scale])
+  const floors = useMemo(() => architecturalFloorPieces(spaces, walls, plan.source.scale, floorRepair), [spaces, walls, plan.source.scale, floorRepair])
   const ledges = useMemo(() => spaces.filter(space => space.kind === 'ledge').map(space =>
     ({ id: space.id, pieces: floorPieces(space.polygon, voids), height: space.surfaceHeight ?? 0 })), [spaces, voids])
   const openings = useMemo(() => new Map(walls.map(wall => [wall.id, plan.openings.filter(opening => opening.wallId === wall.id)])), [walls, plan.openings])
   return <group name={`architecture:${levelId}`}>
-    <Floor pieces={floors} thickness={floorSlab ? 0.15 : 0.02} />
+    <Floor pieces={floors} thickness={floorSlab ? 0.15 : 0.02} levelId={levelId} />
     {ledges.map(ledge => {
       const height = Math.min(ledge.height, cutHeight)
       return height > 0 && <group key={ledge.id} position-y={height}><Floor pieces={ledge.pieces} thickness={height} /></group>

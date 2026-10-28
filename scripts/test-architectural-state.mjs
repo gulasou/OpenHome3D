@@ -78,6 +78,38 @@ try {
     }
   }
   const draftHome = architectureToHome(plan)
+  const repairPlan = { ...structuredClone(plan), furniture: [], openings: [],
+    spaces: [{ ...plan.spaces[0], polygon: [[0,0],[2,0],[2,4],[0,4]] }, plan.spaces[1]],
+    walls: [{ ...plan.walls[0], start: [2.22,0], end: [2.22,4] }] }
+  s().importHome(architectureToHome(repairPlan), undefined, [])
+  const beforeRepair = s().home, beforeFurniture = s().furniture
+  s().repairFloor()
+  const repairedHome = s().home
+  assert.equal(repairedHome.architecture.levels[0].floorRepair, true)
+  assert.equal(repairedHome.architecture.levels[1].floorRepair, undefined, 'only the displayed level is repaired')
+  assert.equal(repairedHome.architecture.spaces, beforeRepair.architecture.spaces, 'repair leaves traced rooms intact')
+  assert.equal(repairedHome.architecture.walls, beforeRepair.architecture.walls, 'repair leaves walls intact')
+  assert.equal(s().furniture, beforeFurniture)
+  s().repairFloor()
+  assert.equal(s().home, repairedHome, 'repeated click does not create another edit')
+  s().undo()
+  assert.equal(s().home, beforeRepair, 'repair is one undo step')
+  s().redo()
+  assert.equal(s().home, repairedHome)
+  assert.equal(JSON.parse(storage.get('openhome3d')).state.home.architecture.levels[0].floorRepair, true, 'repair persists for refresh')
+  const repairedLayout = s().exportProject(), repairedPackage = await codec.exportCompleteProject()
+  assert.equal(s().importProject(repairedLayout), null)
+  assert.equal(s().home.architecture.levels[0].floorRepair, true)
+  await codec.importCompleteProject(repairedPackage)
+  assert.equal(s().home.architecture.levels[0].floorRepair, true)
+  const invalidRepair = JSON.parse(repairedPackage), unchangedRepair = s().home
+  invalidRepair.scene.home.architecture.levels[0].floorRepair = 'yes'
+  await assert.rejects(codec.importCompleteProject(JSON.stringify(invalidRepair)), /floor repair/)
+  assert.equal(s().home, unchangedRepair, 'invalid repair setting does not overwrite the project')
+  s().selectRoom('upper-room')
+  s().repairFloor()
+  assert.equal(s().home, unchangedRepair, 'no repairable seam means no scene mutation')
+  assert.match(s().structureNotice, /未发现/)
   const recognizedDraft = importArchitecturalFurniture(draftHome, 'DRAFT', 85, false).furniture
   assert.ok(recognizedDraft.length)
   assert.ok(recognizedDraft.every(item => item.roomId === 'living'), 'draft does not populate empty upper room')

@@ -1,47 +1,57 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useStore } from '../state/store'
-import { forgetWallTexture, loadWallTexture } from '../lib/wallTexture'
+import { loadWallTexture, type WallTextureRef } from '../lib/wallTexture'
 import { toonGradientMap } from '../lib/toon'
 
-const WallMap = createContext<THREE.Texture | null>(null)
-const FloorMap = createContext<THREE.Texture | null>(null)
+type Loaded = Record<string, { texture: THREE.Texture | null; error: string }>
+const WallMap = createContext<Loaded>({})
+const FloorMap = createContext<Loaded>({})
+export const textureToken = (ref: WallTextureRef) => `${ref.key}:${ref.widthM}`
 
 /** One texture per surface, kept mounted across floor switches and panorama capture. */
 export function WallTextureProvider({ children, floor = false }: { children: ReactNode; floor?: boolean }) {
-  const ref = useStore(s => floor ? s.floorTexture : s.wallTexture), key = ref?.key ?? null
+  const field = floor ? 'floorTexture' : 'wallTexture'
+  const ref = useStore(s => s[field]), key = ref?.key ?? null
+  const finishes = useStore(s => s.roomFinishes)
+  const signature = JSON.stringify([...new Map([ref, ...Object.values(finishes).map(f => f[field])]
+    .flatMap(r => r ? [[textureToken(r), r] as const] : [])).values()].sort((a, b) => textureToken(a).localeCompare(textureToken(b))))
+  const refs: WallTextureRef[] = useMemo(() => JSON.parse(signature), [signature])
   const MapContext = floor ? FloorMap : WallMap
   const invalidate = useThree(s => s.invalidate)
-  const [loaded, setLoaded] = useState<{ key: string; texture: THREE.Texture<HTMLImageElement> | null; error: string } | null>(null)
+  const [loaded, setLoaded] = useState<Loaded>({})
   useEffect(() => {
-    if (!key) return
-    let cancelled = false, texture: THREE.Texture<HTMLImageElement> | null = null
-    void loadWallTexture(key).then(({ image }) => {
+    let cancelled = false
+    const textures: THREE.Texture[] = []
+    setLoaded({})
+    for (const r of refs) void loadWallTexture(r.key).then(({ image }) => {
       if (cancelled) return
-      texture = new THREE.Texture(image)
+      const texture = new THREE.Texture(image)
+      textures.push(texture)
       texture.colorSpace = THREE.SRGBColorSpace
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+      texture.repeat.set(1 / r.widthM, image.naturalWidth / image.naturalHeight / r.widthM)
       texture.needsUpdate = true
-      setLoaded({ key, texture, error: '' })
-    }).catch(error => { if (!cancelled) setLoaded({ key, texture: null, error: error instanceof Error ? error.message : '贴图加载失败' }) })
-    return () => { cancelled = true; texture?.dispose(); forgetWallTexture(key) }
-  }, [key])
-  const current = loaded?.key === key ? loaded : null, texture = current?.texture ?? null
-  useLayoutEffect(() => {
-    if (texture && ref) {
-      texture.repeat.set(1 / ref.widthM, texture.image.naturalWidth / texture.image.naturalHeight / ref.widthM)
-      texture.updateMatrix()
-    }
-    invalidate()
-  }, [texture, ref, invalidate])
-  return <MapContext.Provider value={texture}>
-    <group name={floor ? 'floor-texture-assets' : 'wall-texture-assets'} userData={{ key, ready: !key || !!texture, error: current?.error ?? '' }} />
+      setLoaded(s => ({ ...s, [textureToken(r)]: { texture, error: '' } })); invalidate()
+    }).catch(error => {
+      if (!cancelled) setLoaded(s => ({ ...s, [textureToken(r)]: { texture: null, error: String(error) } }))
+    })
+    return () => { cancelled = true; textures.forEach(t => t.dispose()) }
+  }, [refs, invalidate])
+  const current = ref ? loaded[textureToken(ref)] : undefined
+  return <MapContext.Provider value={loaded}>
+    <group name={floor ? 'floor-texture-assets' : 'wall-texture-assets'} userData={{ key, ready: !key || !!current?.texture, error: current?.error ?? '', textures: loaded }} />
     {children}
   </MapContext.Provider>
 }
 
-export function WallMaterial({ color, floor = false, side = THREE.FrontSide }: { color: string; floor?: boolean; side?: THREE.Side }) {
-  const texture = useContext(floor ? FloorMap : WallMap)
-  return <meshToonMaterial key={texture?.uuid ?? 'solid'} color={texture ? 'white' : color} map={texture} side={side} gradientMap={toonGradientMap()} />
+export function WallMaterial({ color, floor = false, side = THREE.FrontSide, roomId, attach }: { color: string; floor?: boolean; side?: THREE.Side; roomId?: string; attach?: string }) {
+  const field = floor ? 'floorTexture' : 'wallTexture', colorField = floor ? 'floorColor' : 'wallColor'
+  const finish = useStore(s => roomId ? s.roomFinishes[roomId] : undefined)
+  const global = useStore(s => s[field])
+  const ref = finish?.[field] === undefined ? global : finish[field]
+  const loaded = useContext(floor ? FloorMap : WallMap)
+  const texture = ref ? loaded[textureToken(ref)]?.texture ?? null : null
+  return <meshToonMaterial attach={attach} key={texture?.uuid ?? 'solid'} color={texture ? 'white' : finish?.[colorField] ?? color} map={texture} side={side} gradientMap={toonGradientMap()} />
 }

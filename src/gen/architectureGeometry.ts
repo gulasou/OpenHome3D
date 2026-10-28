@@ -299,11 +299,13 @@ export function stairStepSolids(polygon: PlanPoint[], direction: PlanPoint, leve
 
 
 /** Fill the enclosed floor outline, preserving exterior notches and explicit openings. */
-export function architecturalFloorPieces(spaces: ArchitecturalSpace[], walls: ArchitecturalWall[], rasterScale = 0): PlanPoint[][] {
+export function architecturalFloorPieces(spaces: ArchitecturalSpace[], walls: ArchitecturalWall[], rasterScale = 0, repair = false): PlanPoint[][] {
   const voids = spaces.filter(space => space.kind === 'void' || space.kind === 'ledge' || space.kind === 'stair' && space.stair?.connection === 'down').map(space => space.polygon)
   const covered: PlanPoint[][] = []
-  const polygons = [...spaces.filter(space => space.kind !== 'void' && space.kind !== 'ledge').map(space => space.polygon), ...walls.map(wall => wallFootprint(wall, walls))]
-  const tolerance = Math.min(0.05, 2 * rasterScale)
+  const roomPolygons = spaces.filter(space => space.kind !== 'void' && space.kind !== 'ledge').map(space => space.polygon)
+  const polygons = [...roomPolygons, ...walls.map(wall => wallFootprint(wall, walls))]
+  const automaticTolerance = Math.min(0.05, 2 * rasterScale)
+  const tolerance = repair ? 0.2 : automaticTolerance
   if (tolerance > 0) {
     const edges = polygons.flatMap((polygon, owner) => {
       const points = signedPolygonArea(polygon) < 0 ? [...polygon].reverse() : polygon
@@ -326,6 +328,8 @@ export function architecturalFloorPieces(spaces: ArchitecturalSpace[], walls: Ar
         const c = onOther(lo), d = onOther(hi)
         const gaps = [c, d].map(p => -cross(u, sub(p, a)))
         if (Math.max(...gaps) <= EPS || gaps.some(gap => gap < -EPS || gap > tolerance + EPS)) continue
+        // Wider manual repairs need a wall; do not bridge outdoor gaps between unrelated rooms.
+        if (owner < roomPolygons.length && other.owner < roomPolygons.length && Math.max(...gaps) > automaticTolerance + EPS) continue
         polygons.push([[a[0] + u[0] * lo, a[1] + u[1] * lo], [a[0] + u[0] * hi, a[1] + u[1] * hi], d, c])
       }
     }

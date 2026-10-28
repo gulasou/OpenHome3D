@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { RootState } from '@react-three/fiber'
 import { useStore } from '../state/store'
 import { usePanoramaCapture } from './panoramaState'
+import { textureToken } from './WallTexture'
 import { tourRooms, viewpointFits, type PanoramaTour, type TourNode } from '../lib/panorama'
 
 const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
@@ -68,8 +69,15 @@ export async function waitForPanoramaAssets(root: RootState, levelId: string, si
     const textureReady = (['wall', 'floor'] as const).every(surface => {
       const texture = scene.getObjectByName(`${surface}-texture-assets`)?.userData
       if (texture?.error) throw new Error(`${surface === 'wall' ? '墙面' : '地板'}贴图加载失败：${texture.error}`)
-      const ref = state[surface === 'wall' ? 'wallTexture' : 'floorTexture']
-      return !ref || texture?.key === ref.key && texture.ready
+      const field = surface === 'wall' ? 'wallTexture' : 'floorTexture'
+      const refs = [state[field], ...state.home.rooms.filter(r => !state.home.architecture || state.home.architecture.spaces.some(s => s.id === r.id && s.levelId === levelId))
+        .map(r => state.roomFinishes[r.id]?.[field])]
+      return refs.every(ref => {
+        if (!ref) return true
+        const asset = texture?.textures?.[textureToken(ref)]
+        if (asset?.error) throw new Error(`房间贴图加载失败：${asset.error}`)
+        return !!asset?.texture
+      })
     })
     const ready = textureReady && !!scene.getObjectByName(`panorama-level:${levelId}`) && expected.every(item => {
       let meshes = 0

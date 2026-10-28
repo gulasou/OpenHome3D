@@ -35,8 +35,9 @@ import type { ArchitecturalPlan } from './architecture'
 import { validateArchitecture } from '../gen/importArchitecture'
 import { architecturalFurnitureFits, canonicalArchitecturalHome, findArchitecturalPosition, generateArchitecturalRoom, importArchitecturalFurniture, validateFurnitureDraft } from '../gen/architecturalFurniture'
 import { canWallMount, furnitureSize, furnitureOverlaps, mountPose, mountSurfaces, mountAt, resolveWallFurniture, roomPolygon } from '../gen/wallMount'
-import { footprintPolygon, polygonContainsPolygon } from '../gen/architectureGeometry'
+import { architecturalFloorPieces, footprintPolygon, polygonArea, polygonContainsPolygon } from '../gen/architectureGeometry'
 import { useWallMountDraft } from './wallMountDraft'
+import { validateRoomFinishes, finishColors, type RoomFinishes, type RoomFinish } from './roomFinishes'
 
 export type PlanTab = 'home' | 'room'
 export type Projection = 'isometric' | 'perspective'
@@ -61,6 +62,7 @@ export interface StructureSettings {
  * (activeRoomId falls back to rooms[0] on rehydrate).
  */
 export interface CompleteProjectState extends StructureSettings {
+  roomFinishes?: RoomFinishes
   floorTexture: WallTextureRef | null
   wallTexture: WallTextureRef | null
   home: HomeDef
@@ -74,6 +76,9 @@ export interface CompleteProjectState extends StructureSettings {
 }
 
 export interface HGState extends StructureSettings {
+  roomFinishes: RoomFinishes
+  setRoomFinish: (roomId: string, patch: RoomFinish) => void
+  resetRoomFinish: (roomId: string, surface: 'wall' | 'floor') => void
   floorTexture: WallTextureRef | null
   setFloorTexture: (texture: WallTextureRef | null) => void
   wallTexture: WallTextureRef | null
@@ -135,6 +140,7 @@ export interface HGState extends StructureSettings {
   removeOpening: (id: string) => void
   updateOpening: (id: string, partial: Partial<Omit<Opening, 'id'>>) => void
   setStructure: (partial: Partial<StructureSettings>) => void
+  repairFloor: () => void
   setExtras: (n: number) => void
   setMoveGrid: (n: number) => void
   setProjection: (p: Projection) => void
@@ -280,6 +286,7 @@ const init = initialLayoutState()
 
 /** Persisted slice (partialize result). */
 type Persisted = {
+  roomFinishes?: RoomFinishes
   floorTexture: WallTextureRef | null
   wallTexture: WallTextureRef | null
   home: HomeDef
@@ -301,6 +308,7 @@ type Persisted = {
 }
 
 const EDIT_KEYS = [
+  'roomFinishes',
   'home', 'seed', 'furniture', 'extras', 'wallHeight', 'wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'cutawayWalls',
   'floorSlab', 'windows', 'doorLeaves', 'showFurniture', 'planImageUrl', 'planImageKey',
 ] as const
@@ -330,6 +338,10 @@ export const useStore = create<HGState>()(
       const set = (patch: Partial<HGState>, includeView = false) => {
         const before = get()
         const nextHome = patch.home ?? before.home
+        if (patch.home && !patch.roomFinishes) {
+          const kept = Object.entries(before.roomFinishes).filter(([id]) => nextHome.rooms.some(r => r.id === id))
+          if (kept.length !== Object.keys(before.roomFinishes).length) patch.roomFinishes = Object.fromEntries(kept)
+        }
         if (patch.home || patch.furniture || patch.wallHeight !== undefined) {
           try {
             const source = patch.furniture ?? before.furniture
@@ -379,6 +391,21 @@ export const useStore = create<HGState>()(
       return {
         planTab: 'room',
         home: init.home,
+        roomFinishes: {},
+        setRoomFinish: (roomId, patch) => {
+          const s = get()
+          const finish = { ...s.roomFinishes[roomId], ...patch }
+          validateRoomFinishes({ [roomId]: finish }, s.home)
+          if (JSON.stringify(finish) !== JSON.stringify(s.roomFinishes[roomId])) set({ roomFinishes: { ...s.roomFinishes, [roomId]: finish } })
+        },
+        resetRoomFinish: (roomId, surface) => {
+          const s = get(), finish = { ...s.roomFinishes[roomId] }
+          delete finish[`${surface}Color`]; delete finish[`${surface}Texture`]
+          const roomFinishes = { ...s.roomFinishes }
+          if (Object.keys(finish).length) roomFinishes[roomId] = finish
+          else delete roomFinishes[roomId]
+          if (JSON.stringify(roomFinishes) !== JSON.stringify(s.roomFinishes)) set({ roomFinishes })
+        },
         seed: init.seed,
         activeRoomId: init.home.rooms[0].id,
         wallHeight: init.wallHeight,
@@ -414,6 +441,7 @@ export const useStore = create<HGState>()(
         structureNotice: null,
         dismissStructureNotice: () => rawSet({ structureNotice: null }),
         restoreCompleteProject: (project) => {
+          validateRoomFinishes(project.roomFinishes ?? {}, project.home)
           if (project.home.architecture) validateArchitecture(project.home.architecture)
           const before = get()
           history.end()
@@ -422,6 +450,7 @@ export const useStore = create<HGState>()(
           set({
             ...project,
             wallTexture: project.wallTexture ?? null,
+            roomFinishes: project.roomFinishes ?? {},
             floorColor: project.floorColor ?? SHELL.floor,
             floorTexture: project.floorTexture ?? null,
             uploads,
@@ -557,6 +586,7 @@ export const useStore = create<HGState>()(
           set({
             seed,
             home,
+            roomFinishes: {},
             activeRoomId: room.id,
             wallHeight: d.wallHeight,
             planImageKey: null,
@@ -574,6 +604,7 @@ export const useStore = create<HGState>()(
           set({
             seed,
             home,
+            roomFinishes: {},
             activeRoomId: home.rooms[0].id,
             furniture: regenAll({ seed, extras: s.extras, home }, home.rooms),
             selectedId: null,
@@ -592,6 +623,7 @@ export const useStore = create<HGState>()(
           if (imported && home.architecture) home = {...home,architecture:{...home.architecture,warnings:[...new Set(imported.warnings)]}}
           set({
             home,
+            roomFinishes: {},
             activeRoomId: home.rooms.find(room => !home.architecture || ['room', 'balcony'].includes(home.architecture.spaces.find(space => space.id === room.id)!.kind))?.id ?? home.rooms[0].id,
             furniture: furniture?.map(item => ({ ...item, position: [...item.position], params: { ...item.params }, source: 'manual' as const })) ?? imported?.furniture ?? regenAll({ seed: s.seed, extras: s.extras, home }, home.rooms),
             structureNotice: imported?.warnings.length ? `${imported.warnings.length} 项识别/家具提示已保存在专业面板 Review ${imported.warnings.length} notes in the structure panel` : null,
@@ -732,6 +764,18 @@ export const useStore = create<HGState>()(
           })
         },
 
+        repairFloor: () => {
+          const s = get(), plan = s.home.architecture
+          if (!plan) { rawSet({ structureNotice: '此功能用于识别户型的地板 Repair is available for traced plans' }); return }
+          const levelId = plan.spaces.find(space => space.id === s.activeRoomId)?.levelId ?? plan.levels[0].id
+          const level = plan.levels.find(level => level.id === levelId)!
+          if (level.floorRepair) { rawSet({ structureNotice: '当前楼层已启用加强修补；剩余缺口请核对户型轮廓或洞口' }); return }
+          const spaces = plan.spaces.filter(space => space.levelId === levelId), walls = plan.walls.filter(wall => wall.levelId === levelId)
+          const area = (repair: boolean) => architecturalFloorPieces(spaces, walls, plan.source.scale, repair).reduce((sum, piece) => sum + polygonArea(piece), 0)
+          if (area(true) - area(false) < 1e-7) { rawSet({ structureNotice: '未发现可自动修补的墙脚缝隙；请核对户型轮廓或洞口' }); return }
+          set({ home: { ...s.home, architecture: { ...plan, levels: plan.levels.map(item => item.id === levelId ? { ...item, floorRepair: true } : item) } },
+            structureNotice: '已加强修补当前楼层地板，可撤销 Floor repaired — Undo available' })
+        },
         setStructure: (partial) => {
           if (partial.wallColor !== undefined && !isWallColor(partial.wallColor)) return
           if (partial.floorColor !== undefined && !isWallColor(partial.floorColor)) return
@@ -754,6 +798,7 @@ export const useStore = create<HGState>()(
               seed: s.seed,
               extras: s.extras,
               wallColor: s.wallColor,
+              roomFinishes: finishColors(s.roomFinishes),
               floorColor: s.floorColor,
               wallHeight: s.wallHeight,
               home: s.home,
@@ -787,6 +832,7 @@ export const useStore = create<HGState>()(
           const rawRooms = architecturalHome?.rooms ?? p.home?.rooms
           if (!Array.isArray(rawRooms) || rawRooms.length === 0)
             return '项目文件没有房间 No rooms in project file'
+          try { validateRoomFinishes(p.roomFinishes ?? {}, { rooms: rawRooms, openings: [] }) } catch (error) { return String(error) }
           // Keep stable IDs when possible; duplicate IDs must not couple unrelated edits.
           const ids = new Set<string>()
           const claimId = (value: unknown): string => {
@@ -904,6 +950,7 @@ export const useStore = create<HGState>()(
             seed: typeof p.seed === 'string' && p.seed.trim() ? p.seed.trim().toUpperCase() : randomSeed(),
             extras: Number.isFinite(p.extras) ? Math.max(0, Math.min(100, Math.round(p.extras))) : 50,
             wallColor: p.wallColor ?? SHELL.wall,
+            roomFinishes: Object.fromEntries(Object.entries(finishColors(p.roomFinishes ?? {})).flatMap(([id, f]) => idMap.has(id) ? [[idMap.get(id)!, f]] : [])),
             floorColor: p.floorColor ?? SHELL.floor,
             wallTexture: null,
             floorTexture: null,
@@ -1165,6 +1212,7 @@ export const useStore = create<HGState>()(
       version: 2,
       partialize: (s): Persisted => ({
         wallTexture: s.wallTexture,
+        roomFinishes: s.roomFinishes,
         floorTexture: s.floorTexture,
         home: s.home,
         seed: s.seed,
@@ -1190,6 +1238,10 @@ export const useStore = create<HGState>()(
         return persisted as Persisted
       },
       onRehydrateStorage: () => (state) => {
+        if (state) {
+          try { validateRoomFinishes(state.roomFinishes ?? {}, state.home) } catch { state.roomFinishes = {} }
+          state.roomFinishes ??= {}
+        }
         if (state && !validWallTexture(state.wallTexture)) state.wallTexture = null
         if (state && !validWallTexture(state.floorTexture)) state.floorTexture = null
         if (state && !isWallColor(state.wallColor)) state.wallColor = SHELL.wall

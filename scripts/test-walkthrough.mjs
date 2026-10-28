@@ -37,7 +37,7 @@ try {
   assert.equal(map.fits([-2, 0]), false)
   validPath(map, map.path([-3.3, 0], [-.6, 0]))
   assert.ok(map.start('a')); assert.ok(map.fits(map.start('a')))
-  const plan = { levels: [{ id: 'L', name: 'L', height: 3 }], spaces: [
+  const plan = { source: { scale: .01 }, levels: [{ id: 'L', name: 'L', height: 3 }], spaces: [
     { id: 'a', name: 'a', type: 'living', kind: 'room', levelId: 'L', polygon: [[-4,-2],[-.1,-2],[-.1,2],[-4,2]] },
     { id: 'b', name: 'b', type: 'living', kind: 'room', levelId: 'L', polygon: [[.1,-2],[4,-2],[4,2],[.1,2]] },
     { id: 'void', kind: 'void', levelId: 'L', polygon: [[2,0],[3,0],[3,1],[2,1]] },
@@ -57,6 +57,29 @@ try {
   voidGap.architecture.spaces = [...voidGap.architecture.spaces, { id:'threshold-void', kind:'void', levelId:'L', polygon:[[.1,-2],[.1064365,-2],[.1064365,2],[.1,2]] }]
   assert.equal(createWalkMap(voidGap, [], 3, 'L').path(from,to),null,'explicit void remains blocked at the doorway')
   assert.equal(createWalkMap(doorwayGap(.08), [], 3, 'L').path(from,to),null,'large missing floor must not be bridged')
+  for (const angle of [0, Math.PI / 4]) {
+    const rotate = ([x,z]) => [x*Math.cos(angle)-z*Math.sin(angle),x*Math.sin(angle)+z*Math.cos(angle)]
+    const patched = doorwayGap(.12)
+    patched.architecture = { ...patched.architecture,
+      levels: [{ ...plan.levels[0], floorRepair: true }],
+      spaces: patched.architecture.spaces.map(s => ({ ...s, polygon: s.polygon.map(rotate) })),
+      walls: plan.walls.map(w => ({ ...w, start: rotate(w.start), end: rotate(w.end) })),
+    }
+    const fixed = createWalkMap(patched, [], 3, 'L')
+    assert.ok(fixed.fits(rotate([.16,1])), 'manually repaired floor accepts clicked destinations')
+    validPath(fixed, fixed.path(rotate(from), rotate([.16,1])))
+    validPath(fixed, fixed.path(rotate(from), rotate(to)))
+    assert.equal(fixed.fits(rotate([0,0])), false, 'repair does not bypass a solid wall')
+    assert.equal(fixed.fits(rotate([2.5,.5])), false, 'repair does not bypass a void')
+    const undone = { ...patched, architecture: { ...patched.architecture, levels: plan.levels } }
+    assert.equal(createWalkMap(undone, [], 3, 'L').fits(rotate([.16,1])), false, 'undo removes the repaired navigation floor')
+  }
+  const enclosed = doorwayGap(.8), outline = [[-4,-2],[4,-2],[4,2],[-4,2]]
+  enclosed.architecture.walls = [...plan.walls, ...outline.map((start,i) => ({ ...plan.walls[0], id:`outer-${i}`, start, end:outline[(i+1)%4], kind:'exterior' }))]
+  const filled = createWalkMap(enclosed, [], 3, 'L')
+  assert.ok(filled.fits([.5,1]), 'automatically filled interior is walkable as well')
+  validPath(filled, filled.path(from, [.5,1]))
+  assert.equal(filled.fits([4.2,0]), false, 'outside the exterior floor remains blocked')
   for (const angle of [0, .4, Math.PI / 2]) {
     const rotate = ([x,z]) => [x*Math.cos(angle)-z*Math.sin(angle),x*Math.sin(angle)+z*Math.cos(angle)]
     const rotated = { ...precise, architecture: { ...plan,
