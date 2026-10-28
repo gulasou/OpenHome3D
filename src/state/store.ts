@@ -38,9 +38,12 @@ import { canWallMount, furnitureSize, furnitureOverlaps, mountPose, mountSurface
 import { architecturalFloorPieces, footprintPolygon, polygonArea, polygonContainsPolygon } from '../gen/architectureGeometry'
 import { useWallMountDraft } from './wallMountDraft'
 import { validateRoomFinishes, finishColors, type RoomFinishes, type RoomFinish } from './roomFinishes'
+import { WALL_T } from '../gen/walls'
+import { currentDesigns, designScene, type DesignVariant } from './designs'
 
 export type PlanTab = 'home' | 'room'
 export type Projection = 'isometric' | 'perspective'
+export type FurnitureAlignment = 'left' | 'centerX' | 'right' | 'top' | 'centerZ' | 'bottom'
 
 /** Global shell settings updatable via setStructure (partition height is per-room now). */
 export interface StructureSettings {
@@ -62,6 +65,8 @@ export interface StructureSettings {
  * (activeRoomId falls back to rooms[0] on rehydrate).
  */
 export interface CompleteProjectState extends StructureSettings {
+  designs?: DesignVariant[]
+  activeDesignId?: string | null
   roomFinishes?: RoomFinishes
   floorTexture: WallTextureRef | null
   wallTexture: WallTextureRef | null
@@ -76,6 +81,12 @@ export interface CompleteProjectState extends StructureSettings {
 }
 
 export interface HGState extends StructureSettings {
+  designs: DesignVariant[]
+  activeDesignId: string | null
+  duplicateDesign: () => void
+  selectDesign: (id: string) => void
+  renameDesign: (id: string, name: string) => void
+  removeDesign: (id: string) => void
   roomFinishes: RoomFinishes
   setRoomFinish: (roomId: string, patch: RoomFinish) => void
   resetRoomFinish: (roomId: string, surface: 'wall' | 'floor') => void
@@ -151,6 +162,7 @@ export interface HGState extends StructureSettings {
   unmountFurniture: (id: string) => boolean
   swapModel: (id: string, newModelId: string) => void
   moveFurniture: (id: string, x: number, z: number) => void
+  alignFurniture: (id: string, targetId: string | null, alignment: FurnitureAlignment) => void
   rotateFurniture: (id: string, rotationY: number) => void
   nudgeFurniture: (id: string, dx: number, dz: number) => void
   setFurnitureLocked: (id: string, locked: boolean) => void
@@ -286,6 +298,8 @@ const init = initialLayoutState()
 
 /** Persisted slice (partialize result). */
 type Persisted = {
+  designs?: DesignVariant[]
+  activeDesignId?: string | null
   roomFinishes?: RoomFinishes
   floorTexture: WallTextureRef | null
   wallTexture: WallTextureRef | null
@@ -308,6 +322,7 @@ type Persisted = {
 }
 
 const EDIT_KEYS = [
+  'designs', 'activeDesignId',
   'roomFinishes',
   'home', 'seed', 'furniture', 'extras', 'wallHeight', 'wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'cutawayWalls',
   'floorSlab', 'windows', 'doorLeaves', 'showFurniture', 'planImageUrl', 'planImageKey',
@@ -337,6 +352,10 @@ export const useStore = create<HGState>()(
       const history = createHistory<EditSnapshot>()
       const set = (patch: Partial<HGState>, includeView = false) => {
         const before = get()
+        // Replacing a project starts a new comparison set; ordinary structure edits stay in this variant.
+        if (patch.home && 'planImageKey' in patch && patch.designs === undefined) {
+          patch.designs = []; patch.activeDesignId = null
+        }
         const nextHome = patch.home ?? before.home
         if (patch.home && !patch.roomFinishes) {
           const kept = Object.entries(before.roomFinishes).filter(([id]) => nextHome.rooms.some(r => r.id === id))
@@ -389,6 +408,45 @@ export const useStore = create<HGState>()(
         persistPlanImage(before, get())
       }
       return {
+        designs: [],
+        activeDesignId: null,
+        duplicateDesign: () => {
+          const s = get(), scene = designScene(s)
+          const designs = s.designs.length ? currentDesigns(s) : [{ id: uid(), name: '方案 A', scene }]
+          let n = 2, name = '方案 B'
+          while (designs.some(d => d.name === name)) { n++; name = n <= 26 ? `方案 ${String.fromCharCode(64 + n)}` : `方案 ${n}` }
+          const copy = { id: uid(), name, scene }
+          history.end()
+          useWallMountDraft.getState().stop()
+          set({ designs: [...designs, copy], activeDesignId: copy.id })
+        },
+        selectDesign: (id) => {
+          const s = get(), design = s.designs.find(d => d.id === id)
+          if (!design || id === s.activeDesignId) return
+          history.end()
+          useWallMountDraft.getState().stop()
+          set({ ...design.scene, designs: currentDesigns(s), activeDesignId: id,
+            activeRoomId: design.scene.home.rooms.some(r => r.id === s.activeRoomId) ? s.activeRoomId : design.scene.home.rooms[0].id,
+            selectedId: null, selectedOpeningId: null, structureNotice: null })
+        },
+        renameDesign: (id, name) => {
+          name = name.trim().slice(0, 40)
+          const s = get(), design = s.designs.find(d => d.id === id)
+          if (!name || !design || design.name === name) return
+          if (s.designs.some(d => d.id !== id && d.name === name)) { rawSet({ structureNotice: '方案名称已存在，请换一个名称' }); return }
+          set({ designs: s.designs.map(d => d.id === id ? { ...d, name } : d) })
+        },
+        removeDesign: (id) => {
+          const s = get()
+          if (s.designs.length < 2 || !s.designs.some(d => d.id === id)) return
+          const designs = currentDesigns(s).filter(d => d.id !== id)
+          history.end()
+          if (id !== s.activeDesignId) { set({ designs }); return }
+          useWallMountDraft.getState().stop()
+          const next = designs[0]
+          set({ ...next.scene, designs, activeDesignId: next.id, activeRoomId: next.scene.home.rooms[0].id,
+            selectedId: null, selectedOpeningId: null, structureNotice: null })
+        },
         planTab: 'room',
         home: init.home,
         roomFinishes: {},
@@ -449,6 +507,8 @@ export const useStore = create<HGState>()(
           const uploads = [...before.uploads.filter((u) => !project.uploads.some((next) => next.id === u.id)), ...project.uploads]
           set({
             ...project,
+            designs: project.designs ?? [],
+            activeDesignId: project.activeDesignId ?? null,
             wallTexture: project.wallTexture ?? null,
             roomFinishes: project.roomFinishes ?? {},
             floorColor: project.floorColor ?? SHELL.floor,
@@ -1104,6 +1164,41 @@ export const useStore = create<HGState>()(
           set({ furniture: s.furniture.map((f) => f.id === id ? { ...f, source: 'manual', position } : f) })
         },
 
+        alignFurniture: (id, targetId, alignment) => {
+          const s = get(), item = s.furniture.find(f => f.id === id)
+          const room = item && roomById(s.home, item.roomId)
+          if (!item || !room || item.wallMount) return
+          const target = targetId === null ? undefined : s.furniture.find(f => f.id === targetId)
+          if (targetId !== null && (!target || target.id === id || target.roomId !== item.roomId || target.wallMount)) return
+          // Room centering uses its plan axes; irregular outlines still require a legal placement.
+          if (!target && alignment !== 'centerX' && alignment !== 'centerZ') return
+          const bounds = (f: FurnitureInstance) => {
+            const [w, d] = footprintOf(getModel(f.modelId)!, f.params, f.scale)
+            return boxAt(...f.position, w, d, f.rotationY)
+          }
+          const own = bounds(item), reference = target ? bounds(target) : { x: 0, z: 0, w: room.rect.w, d: room.rect.d }
+          const position: [number, number] = [...item.position]
+          switch (alignment) {
+            case 'left': position[0] = reference.x - reference.w / 2 + own.w / 2; break
+            case 'centerX': position[0] = reference.x; break
+            case 'right': position[0] = reference.x + reference.w / 2 - own.w / 2; break
+            case 'top': position[1] = reference.z - reference.d / 2 + own.d / 2; break
+            case 'centerZ': position[1] = reference.z; break
+            case 'bottom': position[1] = reference.z + reference.d / 2 - own.d / 2; break
+            default: return
+          }
+          if (position.every((v, i) => Math.abs(v - item.position[i]) < 1e-8)) return
+          const candidate: FurnitureInstance = { ...item, position, source: 'manual' }
+          const [w, d] = footprintOf(getModel(item.modelId)!, item.params, item.scale)
+          const holes = !s.home.architecture && room.partitionHeight > 0
+            ? [footprintPolygon([room.rect.x - room.rect.w * .3, room.rect.z - room.rect.d * .15], room.rect.w * .4, WALL_T, 0)] : []
+          if (!polygonContainsPolygon(roomPolygon(s.home, item.roomId), footprintPolygon([room.rect.x + position[0], room.rect.z + position[1]], w, d, item.rotationY), holes)
+            || !architecturalFurnitureFits(s.home, candidate)) {
+            rawSet({ structureNotice: '此对齐位置超出可用空间或碰到墙体、门区，请换一个参照或方向' }); return
+          }
+          set({ furniture: s.furniture.map(f => f.id === id ? candidate : f) })
+        },
+
         rotateFurniture: (id, rotationY) => {
           const s = get()
           const item = s.furniture.find((f) => f.id === id)
@@ -1201,6 +1296,7 @@ export const useStore = create<HGState>()(
           rawSet({
             ...history.flags(),
             uploads: s.uploads.filter((u) => u.id !== id),
+            designs: currentDesigns(s).map(d => ({ ...d, scene: { ...d.scene, furniture: d.scene.furniture.filter(f => f.modelId !== id) } })),
             furniture: s.furniture.filter((f) => f.modelId !== id),
             selectedId: s.selectedId && removedIds.has(s.selectedId) ? null : s.selectedId,
           })
@@ -1211,6 +1307,8 @@ export const useStore = create<HGState>()(
       name: 'openhome3d',
       version: 2,
       partialize: (s): Persisted => ({
+        designs: currentDesigns(s),
+        activeDesignId: s.activeDesignId,
         wallTexture: s.wallTexture,
         roomFinishes: s.roomFinishes,
         floorTexture: s.floorTexture,

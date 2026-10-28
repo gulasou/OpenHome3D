@@ -7,10 +7,11 @@ import { MODEL_BLOB_KEY } from '../three/runtime'
 import { loadPlanImage } from './planImage'
 import { uid } from './prng'
 import { isWallColor, SHELL } from '../models/palette'
-import { loadWallTexture, readWallTextureImage, rememberWallTexture, validTextureWidth, WALL_TEXTURE_PREFIX } from './wallTexture'
+import { loadWallTexture, readWallTextureImage, rememberWallTexture, validTextureWidth, WALL_TEXTURE_PREFIX, type WallTextureImage } from './wallTexture'
 import { architecturalFurnitureFits, canonicalArchitecturalHome } from '../gen/architecturalFurniture'
 import { resolveWallFurniture } from '../gen/wallMount'
 import { validateRoomFinishes, finishColors, type RoomFinish, type RoomFinishes } from '../state/roomFinishes'
+import { currentDesigns, designScene, type DesignVariant } from '../state/designs'
 
 const FORMAT = 'home3d-cartoon'
 const VERSION = 1
@@ -28,7 +29,9 @@ interface ProjectPackage {
   }>
   models: PackedModel[]
   photos: PackedPhoto[]
+  designs?: { activeId: string; items: (PackedDesign & { id: string; name: string })[] }
 }
+type PackedDesign = Pick<ProjectPackage, 'scene' | 'wallTexture' | 'floorTexture' | 'roomFinishes'>
 
 function requireValue(valid: unknown, message: string): asserts valid {
   if (!valid) throw new Error(`工程包无效 Invalid project package: ${message}`)
@@ -70,8 +73,10 @@ function sceneFields(s: ProjectPackage['scene']): ProjectPackage['scene'] {
 /** Snapshot only resources actually referenced by this scene, not the whole browser library. */
 export async function exportCompleteProject(): Promise<string> {
   const s = useStore.getState()
-  const usedModels = new Set(s.furniture.map(f => f.modelId))
-  const usedInstances = new Set(s.furniture.map(f => f.id))
+  const variants = currentDesigns(s)
+  const allFurniture = [...s.furniture, ...variants.flatMap(d => d.scene.furniture)]
+  const usedModels = new Set(allFurniture.map(f => f.modelId))
+  const usedInstances = new Set(allFurniture.map(f => f.id))
   const uploads = s.uploads.filter(def => usedModels.has(def.id))
   const models = await Promise.all(uploads.map(async def => {
     const blob = await get<Blob>(MODEL_BLOB_KEY(def.id))
@@ -95,11 +100,19 @@ export async function exportCompleteProject(): Promise<string> {
   }
   const planImageUrl = s.planImageKey ? s.planImageUrl ?? await loadPlanImage() ?? null : null
   requireValue(!s.planImageKey || planImageUrl, '户型原图缺失 Missing floor-plan image')
-  const scene = sceneFields({ ...s, planImageUrl })
+  const current = await packDesign({ ...s, planImageUrl })
+  const designs = s.activeDesignId && variants.length ? { activeId: s.activeDesignId,
+    items: await Promise.all(variants.map(async d => ({ id: d.id, name: d.name,
+      ...await packDesign({ ...s, ...d.scene, planImageUrl: null }) }))) } : undefined
+  return JSON.stringify({ format: FORMAT, version: VERSION, ...current, models, photos, ...(designs ? { designs } : {}) } satisfies ProjectPackage)
+}
+
+async function packDesign(s: CompleteProjectState): Promise<PackedDesign> {
+  const scene = sceneFields(s)
   const wallTexture = s.wallTexture ? { image: (await loadWallTexture(s.wallTexture.key)).data, widthM: s.wallTexture.widthM } : null
   const floorTexture = s.floorTexture ? { image: (await loadWallTexture(s.floorTexture.key)).data, widthM: s.floorTexture.widthM } : null
   const roomFinishes: ProjectPackage['roomFinishes'] = {}
-  for (const [id, f] of Object.entries(s.roomFinishes)) {
+  for (const [id, f] of Object.entries(s.roomFinishes ?? {})) {
     const packed: NonNullable<ProjectPackage['roomFinishes']>[string] = { ...finishColors({ [id]: f })[id] }
     for (const field of ['wallTexture', 'floorTexture'] as const) {
       const ref = f[field]
@@ -107,12 +120,11 @@ export async function exportCompleteProject(): Promise<string> {
     }
     roomFinishes[id] = packed
   }
-  return JSON.stringify({ format: FORMAT, version: VERSION, scene, models, photos, wallTexture, floorTexture, roomFinishes } satisfies ProjectPackage)
+  return { scene, wallTexture, floorTexture, roomFinishes }
 }
 
 /** Reject incomplete packages before writing any assets or replacing the current scene. */
-function parsePackage(json: string): ProjectPackage {
-  const p: ProjectPackage = JSON.parse(json)
+function parsePackage(p: ProjectPackage): ProjectPackage {
   requireValue(p?.format === FORMAT && p.version === VERSION, 'unsupported format/version')
   requireValue(p.floorTexture == null || typeof p.floorTexture === 'object' && validTextureWidth(p.floorTexture.widthM) && typeof p.floorTexture.image === 'string', 'floor texture')
   requireValue(p.wallTexture == null || typeof p.wallTexture === 'object' && validTextureWidth(p.wallTexture.widthM) && typeof p.wallTexture.image === 'string', 'wall texture')
@@ -163,6 +175,20 @@ function parsePackage(json: string): ProjectPackage {
   }
   const photoIds = new Set<string>()
   s.furniture = resolveWallFurniture(s.home, s.furniture, s.wallHeight, p.models.map(m => m.def))
+  if (p.designs !== undefined) {
+    requireValue(p.designs && Array.isArray(p.designs.items) && p.designs.items.length > 0 && text(p.designs.activeId), 'design collection')
+    const ids = new Set<string>(), names = new Set<string>()
+    for (const design of p.designs.items) {
+      requireValue(design && text(design.id) && !ids.has(design.id) && typeof design.name === 'string' && design.name.trim().length > 0 && design.name.length <= 40 && !names.has(design.name), 'design identity/name')
+      ids.add(design.id); names.add(design.name)
+      // Reuse the same scene validation; variants cannot recursively contain more variants.
+      const validated = parsePackage({ format: FORMAT, version: VERSION, scene: design.scene, wallTexture: design.wallTexture,
+        floorTexture: design.floorTexture, roomFinishes: design.roomFinishes, models: p.models, photos: [] })
+      design.scene = validated.scene
+      for (const f of design.scene.furniture) { instanceIds.add(f.id); usedModels.add(f.modelId) }
+    }
+    requireValue(ids.has(p.designs.activeId), 'active design')
+  }
   for (const photo of p.photos) {
     requireValue(photo && (photo.owner === 'instance' ? instanceIds.has(photo.id) : photo.owner === 'model' && usedModels.has(photo.id)) && Number.isInteger(photo.index) && photo.index >= 0 && imageUrl(photo.data), 'reference photo')
     const key = `${photo.owner}:${photo.id}:${photo.index}`
@@ -174,14 +200,54 @@ function parsePackage(json: string): ProjectPackage {
 
 /** New asset/instance IDs keep existing browser resources and undo snapshots intact. */
 export async function importCompleteProject(json: string): Promise<void> {
-  const p = parsePackage(json)
+  const p = parsePackage(JSON.parse(json))
+  const allFurniture = [...p.scene.furniture, ...(p.designs?.items.flatMap(d => d.scene.furniture) ?? [])]
+  const modelIds = new Map(p.models.map(model => [model.def.id, `upload:${uid()}`]))
+  const instanceIds = new Map([...new Set(allFurniture.map(f => f.id))].map(id => [id, uid()]))
+  const entries: [IDBValidKey, Blob | string][] = []
+  const images = new Map<string, WallTextureImage>()
+  const unpackDesign = async (packed: PackedDesign) => {
+    const { wallTexture, floorTexture, roomFinishes } = await unpackFinishes(packed, entries, images)
+    return { ...sceneFields(packed.scene), roomFinishes, wallTexture, floorTexture,
+      furniture: packed.scene.furniture.map(f => ({ ...f, id: instanceIds.get(f.id)!, modelId: modelIds.get(f.modelId) ?? f.modelId })) }
+  }
+  const current = await unpackDesign(p)
+  const designs: DesignVariant[] = []
+  for (const d of p.designs?.items ?? []) designs.push({ id: d.id, name: d.name, scene: designScene(await unpackDesign(d)) })
+  const uploads: ModelDef[] = []
+  for (const model of p.models) {
+    const id = modelIds.get(model.def.id)!
+    const blob = dataBlob(model.data)
+    const header = new DataView(await blob.slice(0, 12).arrayBuffer())
+    requireValue(header.byteLength === 12 && header.getUint32(0, true) === 0x46546c67 && header.getUint32(4, true) === 2 && header.getUint32(8, true) === blob.size, 'GLB header')
+    uploads.push({ id, name: model.def.name, kind: 'upload', brand: 'MY UPLOADS', type: model.def.type, footprint: model.def.footprint, height: model.def.height, mount: model.def.mount })
+    entries.push([MODEL_BLOB_KEY(id), blob])
+  }
+  // One remap across all variants preserves shared instance/model reference photos.
+  for (const photo of p.photos) {
+    const blob = dataBlob(photo.data)
+    if (photo.owner === 'model' && modelIds.has(photo.id)) {
+      entries.push([`refphoto:${modelIds.get(photo.id)!}:${photo.index}`, blob])
+      continue
+    }
+    const owners = photo.owner === 'instance' ? [photo.id] : [...new Set(allFurniture.filter(f => f.modelId === photo.id).map(f => f.id))]
+    for (const owner of owners) {
+      const prefix = `refphoto:${instanceIds.get(owner)!}:`
+      let index = photo.index
+      while (entries.some(([key]) => key === `${prefix}${index}`)) index++
+      entries.push([`${prefix}${index}`, blob])
+    }
+  }
+  await setMany(entries)
+  images.forEach((image, key) => rememberWallTexture(key, image))
+  useStore.getState().restoreCompleteProject({ ...current, designs, activeDesignId: p.designs?.activeId ?? null, uploads })
+}
+
+async function unpackFinishes(p: PackedDesign, entries: [IDBValidKey, Blob | string][], images: Map<string, WallTextureImage>) {
   const textureImage = p.wallTexture ? await readWallTextureImage(p.wallTexture.image) : null
   const floorImage = p.floorTexture ? await readWallTextureImage(p.floorTexture.image) : null
   const floorTexture = p.floorTexture ? { key: `${WALL_TEXTURE_PREFIX}${uid()}`, widthM: p.floorTexture.widthM } : null
   const wallTexture = p.wallTexture ? { key: `${WALL_TEXTURE_PREFIX}${uid()}`, widthM: p.wallTexture.widthM } : null
-  const modelIds = new Map(p.models.map(model => [model.def.id, `upload:${uid()}`]))
-  const instanceIds = new Map(p.scene.furniture.map(f => [f.id, uid()]))
-  const entries: [IDBValidKey, Blob | string][] = []
   const roomFinishes: RoomFinishes = {}
   requireValue(p.roomFinishes === undefined || p.roomFinishes && typeof p.roomFinishes === 'object' && !Array.isArray(p.roomFinishes), 'room finishes')
   for (const [id, packed] of Object.entries(p.roomFinishes ?? {})) {
@@ -192,42 +258,13 @@ export async function importCompleteProject(json: string): Promise<void> {
       if (ref != null) {
         requireValue(validTextureWidth(ref.widthM), 'room texture width')
         const image = await readWallTextureImage(ref.image), key = `${WALL_TEXTURE_PREFIX}${uid()}`
-        entries.push([key, image.data]); finish[field] = { key, widthM: ref.widthM }
+        entries.push([key, image.data]); images.set(key, image); finish[field] = { key, widthM: ref.widthM }
       }
     }
     roomFinishes[id] = finish
   }
   validateRoomFinishes(roomFinishes, p.scene.home)
-  if (floorTexture && floorImage) entries.push([floorTexture.key, floorImage.data])
-  if (wallTexture && textureImage) entries.push([wallTexture.key, textureImage.data])
-  const uploads: ModelDef[] = []
-  for (const model of p.models) {
-    const id = modelIds.get(model.def.id)!
-    const blob = dataBlob(model.data)
-    const header = new DataView(await blob.slice(0, 12).arrayBuffer())
-    requireValue(header.byteLength === 12 && header.getUint32(0, true) === 0x46546c67 && header.getUint32(4, true) === 2 && header.getUint32(8, true) === blob.size, 'GLB header')
-    uploads.push({ id, name: model.def.name, kind: 'upload', brand: 'MY UPLOADS', type: model.def.type, footprint: model.def.footprint, height: model.def.height, mount: model.def.mount })
-    entries.push([MODEL_BLOB_KEY(id), blob])
-  }
-  // Uploads have new model IDs, so their model-level references remain inheritable.
-  // Shared built-in model photos become instance-local to avoid overwriting other projects.
-  for (const photo of p.photos) {
-    const blob = dataBlob(photo.data)
-    if (photo.owner === 'model' && modelIds.has(photo.id)) {
-      entries.push([`refphoto:${modelIds.get(photo.id)!}:${photo.index}`, blob])
-      continue
-    }
-    const owners = photo.owner === 'instance' ? [photo.id] : p.scene.furniture.filter(f => f.modelId === photo.id).map(f => f.id)
-    for (const owner of owners) {
-      const prefix = `refphoto:${instanceIds.get(owner)!}:`
-      let index = photo.index
-      while (entries.some(([key]) => key === `${prefix}${index}`)) index++
-      entries.push([`${prefix}${index}`, blob])
-    }
-  }
-  await setMany(entries) // One IDB transaction; failure leaves the current project intact.
-  if (wallTexture && textureImage) rememberWallTexture(wallTexture.key, textureImage)
-  if (floorTexture && floorImage) rememberWallTexture(floorTexture.key, floorImage)
-  const furniture = p.scene.furniture.map(f => ({ ...f, id: instanceIds.get(f.id)!, modelId: modelIds.get(f.modelId) ?? f.modelId }))
-  useStore.getState().restoreCompleteProject({ ...sceneFields(p.scene), roomFinishes, wallTexture, floorTexture, furniture, uploads })
+  if (floorTexture && floorImage) { entries.push([floorTexture.key, floorImage.data]); images.set(floorTexture.key, floorImage) }
+  if (wallTexture && textureImage) { entries.push([wallTexture.key, textureImage.data]); images.set(wallTexture.key, textureImage) }
+  return { roomFinishes, wallTexture, floorTexture }
 }

@@ -117,6 +117,7 @@ interface RoomDrag {
 /** One room's floor overlay plus (when active) its 8 resize handles. */
 function RoomEditor({ room, active }: { room: RoomDef; active: boolean }) {
   const controls = useThree((s) => s.controls) as { enabled: boolean } | null
+  const invalidate = useThree(s => s.invalidate)
   const overlayRef = useRef<THREE.Mesh>(null)
   const handleRefs = useRef<Partial<Record<HandleId, THREE.Mesh | null>>>({})
   const drag = useRef<RoomDrag | null>(null)
@@ -181,6 +182,7 @@ function RoomEditor({ room, active }: { room: RoomDef; active: boolean }) {
     if (st.home.rooms.some((r) => r.id !== room.id && roomsOverlap(probe, r))) return
     d.candidate = cand
     d.next = cand
+    invalidate()
   }
 
   const endDrag = (e: ThreeEvent<PointerEvent>) => {

@@ -80,7 +80,8 @@ try {
   // Replaces the old one-off shot-edge script with assertions.
   const expanded = await page.$eval('.edge-toggle', element => element.getBoundingClientRect().x)
   await page.click('.edge-toggle')
-  await page.waitForFunction(x => document.querySelector('.edge-toggle').getBoundingClientRect().x < x - 100, {}, expanded)
+  // Wait until the moving handle reaches the edge before clicking it again.
+  await page.waitForFunction(() => Math.abs(document.querySelector('.edge-toggle').getBoundingClientRect().x) < 1)
   await page.click('.edge-toggle')
   await page.waitForFunction(x => Math.abs(document.querySelector('.edge-toggle').getBoundingClientRect().x - x) < 2, {}, expanded)
 

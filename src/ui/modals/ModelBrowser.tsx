@@ -205,7 +205,7 @@ function Card({
         <button
           type="button"
           className="card-del"
-          title={`Delete ${def.name}`}
+          title={`从所有装修方案移除模型 Delete ${def.name} from all designs`}
           onClick={(e) => {
             e.stopPropagation()
             onDelete()

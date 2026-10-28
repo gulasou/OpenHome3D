@@ -95,6 +95,7 @@ function TemplateRow() {
           </GhostButton>
         )}
       </span>
+      {confirming && <p className="caption">将替换当前户型及全部装修对比方案，可撤销。</p>}
     </div>
   )
 }

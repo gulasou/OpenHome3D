@@ -35,7 +35,7 @@ export default function WallTextureControl({ floor = false, roomId }: { floor?: 
       // Keep immutable images for undo; only their current reference survives reload.
       await set(key, prepared.data)
       const now = useStore.getState()
-      if (token !== request.current || now[field] !== before[field] || now.home !== before.home || roomId && now.roomFinishes[roomId] !== before.roomFinishes[roomId]) {
+      if (token !== request.current || now.activeDesignId !== before.activeDesignId || now[field] !== before[field] || now.home !== before.home || roomId && now.roomFinishes[roomId] !== before.roomFinishes[roomId]) {
         await del(key); return
       }
       rememberWallTexture(key, prepared)

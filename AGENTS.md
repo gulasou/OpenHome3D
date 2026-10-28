@@ -22,6 +22,8 @@
 
 ## 状态、历史与存储
 
+- `designs` / `activeDesignId` 保存装修对比方案；当前主场景为权威，`currentDesigns` 在切换、持久化和导出时更新活动方案快照。`DESIGN_KEYS` 只包含结构、家具与装修，不保存图片内容或相机。新建/导入户型重置方案组，历史恢复；删除上传模型需清理全部方案。完整工程打包所有方案引用资源，所有场景及图片校验后一次写入 IDB；轻量布局仅当前方案。回归：`scripts/test-designs.mjs`、`scripts/test-designs-ui.mjs`。
+
 - `src/state/store.ts` 使用 zustand + persist，键为 `openhome3d`、版本 2。v1 已是多房间，迁移保留原数据并补 `planImageKey: null`；不要误用 Home3D 的旧单间迁移。
 - `home{rooms,openings}` 的类型与纯函数在 `src/state/home.ts`。整宅共享 `seed`，`FurnitureInstance.roomId` 标记归属，家具 `position` 是以房间中心为原点的局部坐标。选中、活动房间、标签页、`lastSwapId` 等会话状态不持久化，活动房间回落到 `rooms[0]`。
 - `src/state/history.ts` 最多保留 50 步会话历史；store 对整宅、家具、壳体、户型原图记录不可变快照，选中和相机操作不入栈。`beginEdit/endEdit` 将一次拖拽或连续按键合并；同值编辑不要新建快照或清空 redo。上传文件/参考照片管理不入栈；删除上传模型清空历史，避免恢复失效资产。完整工程导入的快照携带专用 `importSettings` 恢复投影/网格，该元信息不进入 store；普通编辑历史仍不回滚其后的用户视图操作。
@@ -59,6 +61,8 @@ IndexedDB 键约定：
 - 新增/编辑门窗不自动重排家具，避让在下次重排生效；UI「换一换」调用 `reshuffleFurniture()`。`rebuild()` 仍是 store 动作，移除前检查脚本调用。
 
 ## 渲染、相机与截图
+
+- 编辑 Canvas 使用 `frameloop="demand"`，静止时不重绘。非 React 的拖拽队列、相机过渡及截图必须主动 `invalidate()`；过渡期间逐帧续调度，结束后停止。采集加载等待也要刷新场景，恢复截图视角后刷新原画面。`scripts/test-idle-rendering.mjs` 检查静止零绘制和编辑后恢复。
 
 - 家具与壳体使用 `MeshToonMaterial`、共享四阶 `toonGradientMap()`、castShadow/receiveShadow。`src/lib/toon.ts` 的 `applyToon` 保留源资产颜色和贴图，按源材质 uuid 共享缓存；`userData.shared` 材质禁止 dispose，缩略图清理必须跳过。源资产有负缩放，使用 DoubleSide。
 - 参数化/壳体颜色来自 `src/models/palette.ts` 的 PALETTE/SHELL，不散落 hex。`parametric/shared.tsx` 的 `Edged/Rounded/Mat` 接受 color。硬边用 `drei <Edges lineWidth={1}>`，圆滑件用 `<Outlines thickness={1}>`；`EdgedModel.edgeModeFor` 按几何体缓存，RoundedBox 恒用 Outlines。

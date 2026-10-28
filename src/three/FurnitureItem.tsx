@@ -104,6 +104,7 @@ export default function FurnitureItem({
   const selected = useStore((s) => !capture && s.selectedId === instance.id)
   const wallHeight = useStore((s) => s.wallHeight)
   const controls = useThree((s) => s.controls) as { enabled: boolean } | null
+  const invalidate = useThree(s => s.invalidate)
   const drag = useRef<DragState | null>(null)
   const hit = useRef(new THREE.Vector3())
 
@@ -152,6 +153,7 @@ export default function FurnitureItem({
       z = Math.round(z / grid) * grid
     }
     d.next = { x, z }
+    invalidate()
   }
 
   const endDrag = (e: ThreeEvent<PointerEvent>) => {

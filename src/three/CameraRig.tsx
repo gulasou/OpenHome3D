@@ -174,13 +174,15 @@ export default function CameraRig() {
         to = { ...from, theta: ISO_THETAS[v], phi: ISO_PHI }
       }
       tween.current = { from, to, t: 0 }
+      get().invalidate()
     })
   }, [get])
 
   useFrame((_, delta) => {
     const tw = tween.current
     if (tw) {
-      tw.t = Math.min(1, tw.t + delta / TWEEN_SECONDS)
+      // The first frame after idle can have a large delta; keep the preset transition smooth.
+      tw.t = Math.min(1, tw.t + Math.min(delta, 1 / 30) / TWEEN_SECONDS)
       const k = tw.t * tw.t * (3 - 2 * tw.t) // smoothstep
       const cam = get().camera
       const sph = scratch.current.set(
@@ -203,6 +205,7 @@ export default function CameraRig() {
         // a preset/reset retakes the AABB center as the pan reference
         lastCenter.current.copy(targetRef.current)
       }
+      else get().invalidate()
       return
     }
     // No explicit view change in flight: an AABB-center move (room dragged,

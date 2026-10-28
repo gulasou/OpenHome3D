@@ -63,6 +63,7 @@ export async function waitForPanoramaAssets(root: RootState, levelId: string, si
   const deadline = performance.now() + 60_000
   let readyFrames = 0
   while (readyFrames < 3) {
+    root.get().invalidate()
     await frame(); signal.throwIfAborted()
     if (usePanoramaCapture.getState().error) throw new Error(`模型加载失败：${usePanoramaCapture.getState().error}`)
     const scene = root.get().scene

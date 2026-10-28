@@ -111,7 +111,10 @@ export function captureScreenshot(): string | null {
   }
 }
 
-const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+const nextFrame = () => {
+  rootState?.get().invalidate?.()
+  return new Promise<void>((r) => requestAnimationFrame(() => r()))
+}
 
 /** Camera with an optional three.js view-offset (the editor's framing bias). */
 type ViewOffsetCamera = THREE.OrthographicCamera | THREE.PerspectiveCamera
@@ -135,6 +138,7 @@ export async function captureUnbiasedScreenshot(): Promise<string | null> {
     return captureScreenshot()
   } finally {
     cam.setViewOffset(saved.fullWidth, saved.fullHeight, saved.offsetX, saved.offsetY, saved.width, saved.height)
+    rootState.get().invalidate?.()
   }
 }
 
@@ -202,6 +206,7 @@ export async function captureFittedScreenshot(targetRatio?: number): Promise<str
       controls.target.copy(savedTarget)
       controls.enabled = wasEnabled
     }
+    rootState.get().invalidate?.()
   }
 }
 

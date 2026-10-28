@@ -3,6 +3,7 @@ import { useStore, type PlanTab } from '../state/store'
 import { ROOM_TYPES } from '../gen/roomTypes'
 import { useUI } from './uiStore'
 import SelectionPanel from './SelectionPanel'
+import DesignVariants from './DesignVariants'
 import HomeTab from './HomeTab'
 import ProjectFiles from './ProjectFiles'
 import { GhostButton, NumberInput, PrimaryButton, Section, SegmentedTabs, Slider } from './components'
@@ -105,7 +106,7 @@ function RoomTab() {
       </div>
       {confirmNew && (
         <div>
-          <p className="caption">将替换整宅和家具，可撤销。<br />Replace the entire plan and furniture. Undo is available.</p>
+          <p className="caption">将替换整宅、家具及全部装修对比方案，可撤销。<br />Replace the entire project and all designs. Undo is available.</p>
           <div className="btn-row">
             <PrimaryButton onClick={() => { newRoom(); setConfirmNew(false) }}>确认覆盖 Confirm replace</PrimaryButton>
             <GhostButton onClick={() => setConfirmNew(false)}>取消 Cancel</GhostButton>
@@ -144,6 +145,7 @@ export default function Sidebar() {
           <span className="sb-axo">Cartoon</span>
         </div>
 
+        <DesignVariants />
         {selectedId && <SelectionPanel />}
 
         <Section title="方案 Plan" collapsible>

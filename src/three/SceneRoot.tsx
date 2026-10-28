@@ -23,13 +23,9 @@ import { emitSceneReady, emitZoomPct, setRootState } from './runtime'
 /** Scratch vector for the perspective zoom reference point (home AABB center). */
 const VIEW_TARGET = new THREE.Vector3(0, 0.8, 0)
 
-/** Emits the camera zoom as a percentage over the runtime bus ~2×/s. */
+/** Update zoom while frames are rendering; idle scenes need no polling. */
 function ZoomProbe() {
-  const acc = useRef(0)
-  useFrame(({ camera, controls }, delta) => {
-    acc.current += delta
-    if (acc.current < 0.5) return
-    acc.current = 0
+  useFrame(({ camera, controls }) => {
     const bb = homeAABB(homeForRoomLevel(useStore.getState().home,useStore.getState().activeRoomId))
     VIEW_TARGET.set(bb.cx, 0.8, bb.cz)
     const isOrtho = (camera as THREE.OrthographicCamera).isOrthographicCamera === true
@@ -57,11 +53,12 @@ function ReadyProbe() {
     emitSceneReady()
   }
 
-  useFrame(() => {
+  useFrame(({ invalidate }) => {
     if (done.current) return
     frames.current += 1
     const { active, progress } = useProgress.getState()
     if ((!active && progress >= 100 && frames.current >= 5) || frames.current >= 90) finish()
+    if (!done.current) invalidate()
   })
   useEffect(() => {
     const t = setTimeout(finish, 4000)
@@ -159,6 +156,7 @@ export default function SceneRoot() {
 
   return (
     <Canvas
+      frameloop="demand"
       shadows
       gl={{ antialias: true, preserveDrawingBuffer: true, alpha: true }}
       dpr={[1, 2]}

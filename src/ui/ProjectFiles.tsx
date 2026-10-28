@@ -27,7 +27,7 @@ export default function ProjectFiles() {
     try {
       const name = useStore.getState().seed.toLowerCase()
       download(await exportCompleteProject(), `openhome3d-${name}.home3d`)
-      pushToast('工程已保存（含引用模型和照片）Project saved with assets')
+      pushToast('工程已保存（含全部装修方案和引用资源）Project saved with all designs and assets')
     } catch (error) { reportError(error) }
     finally { setBusy(false) }
   }
@@ -69,7 +69,7 @@ export default function ProjectFiles() {
           void readFile(file)
         }} />
       </div>
-      <p className="caption">工程包含布局、模型和照片<br />Project includes layout, models and photos</p>
+      <p className="caption">工程包含全部装修方案、模型和照片<br />Project includes all designs, models and photos</p>
     </div>
     {(busy || pending || lightExport) && createPortal(
       <div className="modal-overlay higher" data-modal="">
@@ -77,7 +77,7 @@ export default function ProjectFiles() {
           {busy ? <p role="status">正在处理工程文件…<br />Processing project file…</p> : pending ? <>
             <strong>打开{pending.complete ? '完整工程' : '布局文件'} Open {pending.complete ? 'project' : 'layout'}</strong>
             <p className="caption" style={{ overflowWrap: 'anywhere' }}>{pending.name}</p>
-            <p>将替换当前方案，可撤销。<br />Replace the current plan. Undo is available.</p>
+            <p>将替换当前工程及全部装修方案，可撤销。<br />Replace the project and all designs. Undo is available.</p>
             {!pending.complete && <p className="caption">布局文件不包含上传模型、图片和墙面/地板贴图，将恢复文件中的墙色与地板颜色。<br />Layout files omit uploads, images and wall/floor textures.</p>}
             <div className="btn-row">
               <PrimaryButton onClick={() => void open()}>确认打开 Open file</PrimaryButton>
@@ -85,6 +85,7 @@ export default function ProjectFiles() {
             </div>
           </> : <>
             <strong>仅导出布局 Export layout only</strong>
+            <p>仅导出当前装修方案，其他方案不会包含在布局文件中。</p>
             <p>将省略 {omittedUploads} 件上传家具，以及图片、整套及各房间的墙面/地板贴图和显示设置；整套及各房间颜色仍会保存。<br />Omits {omittedUploads} uploaded items, images, all wall/floor textures and display settings; whole-home and room colours are saved.</p>
             <p className="caption">完整保存请使用「保存工程」。<br />Use Save for a complete project.</p>
             <div className="btn-row">

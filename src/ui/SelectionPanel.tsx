@@ -7,6 +7,7 @@ import { useUI } from './uiStore'
 import { canWallMount } from '../gen/wallMount'
 import { useWallMountDraft } from '../state/wallMountDraft'
 import { Checkbox, GhostButton, NumberInput, Section, Slider } from './components'
+import FurnitureAlignment from './FurnitureAlignment'
 
 interface Photo {
   key: string
@@ -117,6 +118,7 @@ function SelectionView({
     <Section title="选中 Selection">
       <div className="sel-name">{inst.label}</div>
       <div className="sel-source">{isParametric ? '内建 built-in' : '导入模型 imported model'}</div>
+      {!inst.wallMount && !mounting && <FurnitureAlignment inst={inst} />}
 
       {canWallMount(inst.modelId) && <div className="wall-mount-controls">
         <GhostButton onClick={() => useWallMountDraft.getState().start(inst.id)}>{inst.wallMount ? '重新选墙 Choose wall' : '挂到墙上 Mount on wall'}</GhostButton>

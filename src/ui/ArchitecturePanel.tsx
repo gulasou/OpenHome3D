@@ -46,7 +46,7 @@ export function PlanReview({plan,home,image,onClose,onImport,summary,warnings=[]
     <div className="plan-review-controls">
       {error&&<p role="alert">{error}</p>}
       {summary&&<p>{summary}</p>}
-      {onImport&&draft===null&&<p className="caption">核对后点击「导入」替换当前方案，导入后可撤销。Review, then import to replace the current plan. You can undo.</p>}
+      {onImport&&draft===null&&<p className="caption">核对后点击「导入」替换当前户型及全部装修对比方案，导入后可撤销。Import replaces the project and all designs. You can undo.</p>}
       {plan&&<>{draft===null&&<p className="caption">蓝色：空间与墙线 · 粉色：门洞 · 黄色：窗 · 虚线：挑空。解析与 3D 使用相同几何。Blue: geometry · Pink: doors · Yellow: windows · Dashed: void.</p>}
       <label className="plan-review-opacity">原图透明度 Image opacity <input aria-label="原图透明度 Image opacity" type="range" min="0" max="1" step=".05" value={opacity} onChange={e=>setOpacity(Number(e.target.value))}/></label></>}
       {draft===null&&warnings.length>0&&<details><summary>需要核对 {warnings.length} 项 Review notes</summary>{warnings.map((warning,index)=><p className="caption" key={index}>{warning}</p>)}</details>}
