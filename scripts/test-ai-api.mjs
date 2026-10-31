@@ -145,6 +145,19 @@ try {
     checks++
   }
 
+  // A successful CLI exit can contain only a text explanation, not an image.
+  for (const mode of ['no-image', 'no-image-detail']) {
+    configure({ mode })
+    const result = await request('render')
+    assert.equal(result.ok, false)
+    assert.equal(result.code, 'error')
+    assert.match(result.error, /Codex 未返回可读取的图片/)
+    if (mode === 'no-image-detail') assert.match(result.error, /tool is unavailable for this session/)
+    await assertClean()
+    assertUnrelatedPreserved()
+    checks++
+  }
+
   configure({ mode: 'hang' })
   const pending = request('render')
   await waitFor(() => events().some((event) => event.type === 'ready'), 'render subprocess')

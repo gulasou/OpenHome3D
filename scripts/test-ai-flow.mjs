@@ -105,10 +105,16 @@ try {
   reason = undefined
   await page.waitForFunction(() => !document.querySelector('.ai-panel .btn-primary')?.disabled, { timeout: 7000 })
 
+  await page.select('[aria-label="风格 Style"]', 'clay')
+  await page.select('[aria-label="地板 Floor"]', 'oak')
+  await clickText('保留贴图写实')
+  assert.match(await page.$eval('.ai-panel textarea', node => node.value), /Preserve the existing wallpaper and floor textures/)
+  assert.equal(await page.$eval('[aria-label="风格 Style"]', node => node.value), 'none')
+  assert.equal(await page.$eval('[aria-label="地板 Floor"]', node => node.value), 'none')
   await page.evaluate(() => {
     const textarea = document.querySelector('.ai-panel textarea')
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
-    setter.call(textarea, 'Keep the exact layout and framing. Test prompt.')
+    setter.call(textarea, `${textarea.value} Test prompt.`)
     textarea.dispatchEvent(new Event('input', { bubbles: true }))
   })
   await page.select('.ai-right select:not([disabled])', '1:1')
@@ -116,6 +122,8 @@ try {
   await waitRequests(1)
   assert.equal(requests[0].body.images.length, 1, 'reference snapshot sent with request')
   assert.match(requests[0].body.prompt, /Test prompt/)
+  assert.match(requests[0].body.prompt, /repetition scale, and placement in each room/)
+  assert.doesNotMatch(requests[0].body.prompt, /re-materialize|Floor: light oak|Style: claymation/)
   await page.evaluate(() => document.querySelector('.ai-panel .btn-primary').click())
   assert.equal(requests.length, 1, 'repeat click cannot create a second task')
   await clickText('后台运行')

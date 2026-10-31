@@ -44,7 +44,7 @@ import { codexCommand } from './codex-command.mjs'
 const CODEX_HOME = process.env.CODEX_HOME || join(homedir(), '.codex')
 
 const UNDERSTAND_TIMEOUT_MS = 600_000
-const RENDER_TIMEOUT_MS = 240_000
+const RENDER_TIMEOUT_MS = 600_000
 const CODEX_CHECK_TTL_MS = 30_000
 const MAX_BODY = 48 * 1024 * 1024
 
@@ -520,6 +520,7 @@ async function handleRender(req, res) {
     dir = realpathSync(mkdtempSync(join(tmpdir(), 'home3d-ai-')))
     const viewFile = join(dir, `view.${parsed.images[0].ext}`)
     writeFileSync(viewFile, parsed.images[0].data)
+    const messageFile = join(dir, 'last-message.txt')
     const args = [
       'exec',
       '--model', CODEX_MODEL,
@@ -534,6 +535,8 @@ async function handleRender(req, res) {
       dir,
       '--add-dir',
       join(CODEX_HOME, 'generated_images'),
+      '-o',
+      messageFile,
       '-i',
       viewFile,
     ]
@@ -553,7 +556,7 @@ async function handleRender(req, res) {
       return send(res, { ok: false, code: 'cancelled', error: 'render cancelled' })
     }
     if (r.timedOut) {
-      return send(res, { ok: false, code: 'error', error: 'render timed out (240 s)' })
+      return send(res, { ok: false, code: 'error', error: `渲染超时 render timed out (${RENDER_TIMEOUT_MS / 1000} s)` })
     }
     if (r.error || r.code !== 0) {
       const tail = (r.stderr || '').trim().slice(-300) || r.error || `codex exited with code ${r.code}`
@@ -566,10 +569,13 @@ async function handleRender(req, res) {
     }
     const { buffer, failed } = extractRolloutImage(rollout.file)
     if (!buffer) {
+      let detail = ''
+      try { detail = readFileSync(messageFile, 'utf8').trim().slice(0, 1200) } catch { /* CLI may not produce a final message. */ }
       return send(res, {
         ok: false,
         code: 'error',
-        error: failed ? `image generation ${failed}` : 'no image in codex output',
+        error: failed ? `image generation ${failed}${detail ? `：${detail}` : ''}`
+          : `Codex 未返回可读取的图片 (no image in codex output)。${detail ? `Codex 返回：${detail}` : '本次任务没有可用的图片结果，请检查图片生成功能是否可用后重试。'}`,
       })
     }
     send(res, {

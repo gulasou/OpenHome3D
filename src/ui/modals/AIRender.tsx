@@ -15,7 +15,7 @@ import {
   nearestAspect,
   type RenderMeta,
 } from '../../lib/ai'
-import { PRESET_GROUPS, presetFragments, presetLabel } from '../../lib/aiPresets'
+import { PRESET_GROUPS, PRESERVE_TEXTURE_PROMPT, presetFragments, presetLabel } from '../../lib/aiPresets'
 
 const DEFAULT_PROMPT =
   'Transform this stylized 3D cartoon room preview into a photorealistic interior photograph. ' +
@@ -409,12 +409,17 @@ export default function AIRender() {
               <span className="lbl">风格预设 Style presets</span>
               <span className="caption">追加到提示词 appended to prompt</span>
             </div>
+            <GhostButton onClick={() => updateForm({ prompt: PRESERVE_TEXTURE_PROMPT, presets: { ...presets, style: 'none', floor: 'none' } })}>
+              保留贴图写实 Preserve textures
+            </GhostButton>
+            <p className="caption">替换提示词，恢复写实风格和默认地板。尽量保留截图中的墙纸与地板花纹。</p>
             <div className="preset-grid">
               {PRESET_GROUPS.map((g) => (
                 <label key={g.id} className="preset-item">
                   <span className="preset-label">{g.label}</span>
                   <select
                     className="input"
+                    aria-label={g.label}
                     value={presets[g.id] ?? 'none'}
                     onChange={(e) => updateForm({ presets: { ...presets, [g.id]: e.target.value } })}
                   >

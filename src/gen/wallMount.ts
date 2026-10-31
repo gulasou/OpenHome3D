@@ -15,10 +15,18 @@ export const WALL_MODELS: Record<string, { size: [number, number, number]; yaw: 
   'kaykit:pictureframe-large-a': { size: [.59, .700990051, .116831720], yaw: 0 },
   'kaykit:pictureframe-large-b': { size: [1.17, .702000056, .117000043], yaw: 0 },
 }
-export const canWallMount = (id: string) => Object.hasOwn(WALL_MODELS, id)
+export function wallModelSpec(id: string, model = getModel(id)) {
+  if (Object.hasOwn(WALL_MODELS, id)) return WALL_MODELS[id]
+  const config = model?.kind === 'upload' ? model.wallMountConfig : null
+  if (!config) return undefined
+  const [w,h,d] = config.size
+  return { size: (config.turn % 2 ? [d,h,w] : [w,h,d]) as [number,number,number], yaw: config.turn * Math.PI / 2 }
+}
+export const canWallMount = (id: string, model = getModel(id)) => !!wallModelSpec(id, model)
 export function furnitureSize(item: FurnitureInstance, model = getModel(item.modelId)): [number, number, number] {
-  if (item.wallMount && canWallMount(item.modelId)) {
-    const size = item.modelId === 'builtin:tv' ? [Number(item.params.Width ?? 1.1), Number(item.params.Width ?? 1.1) * 9 / 16, .035] : WALL_MODELS[item.modelId].size
+  const spec = wallModelSpec(item.modelId, model)
+  if (item.wallMount && spec) {
+    const size = item.modelId === 'builtin:tv' ? [Number(item.params.Width ?? 1.1), Number(item.params.Width ?? 1.1) * 9 / 16, .035] : spec.size
     return size.map(v => v * item.scale) as [number, number, number]
   }
   const [w, d] = model ? footprintOf(model, item.params, item.scale) : [.5, .5]
@@ -98,10 +106,10 @@ export function validWallMount(value: unknown): value is WallMount {
   return !!m && !!host && (m.side === 1 || m.side === -1) && Number.isFinite(m.offset) && Number.isFinite(m.bottom) && m.bottom >= 0 &&
     (host.kind === 'wall' ? typeof host.wallId === 'string' && !!host.wallId : host.kind === 'room' ? ['n','s','e','w'].includes(host.side) : host.kind === 'partition')
 }
-export function mountPose(home: HomeDef, item: FurnitureInstance, height: number): FurnitureInstance | null {
+export function mountPose(home: HomeDef, item: FurnitureInstance, height: number, model = getModel(item.modelId)): FurnitureInstance | null {
   const m = item.wallMount, room = home.rooms.find(r => r.id === item.roomId)
-  if (!room || !validWallMount(m) || !canWallMount(item.modelId) || !Number.isFinite(item.scale) || item.scale <= 0) return null
-  const [w, h, d] = furnitureSize(item)
+  if (!room || !validWallMount(m) || !canWallMount(item.modelId, model) || !Number.isFinite(item.scale) || item.scale <= 0) return null
+  const [w, h, d] = furnitureSize(item, model)
   if (![w,h,d].every(v => Number.isFinite(v) && v > 0)) return null
   const surface = mountSurfaces(home, item.roomId, height).find(s => sameHost(s.host, m.host) && s.side === m.side && m.offset - w / 2 >= s.from - 1e-6 && m.offset + w / 2 <= s.to + 1e-6 && m.bottom + h <= s.height + 1e-6 && !s.holes.some(o => m.offset + w / 2 > o.from && m.offset - w / 2 < o.to && m.bottom + h > o.bottom && m.bottom < o.top))
   if (!surface) return null
@@ -140,7 +148,7 @@ export function furnitureOverlaps(home: HomeDef, item: FurnitureInstance, other:
 export function resolveWallFurniture(home: HomeDef, furniture: FurnitureInstance[], height: number, models: ModelDef[] = []): FurnitureInstance[] {
   const next = furniture.map(f => {
     if (f.wallMount === undefined) return f
-    const pose = mountPose(home, f, height)
+    const pose = mountPose(home, f, height, models.find(m => m.id === f.modelId) ?? getModel(f.modelId))
     if (!pose) throw new Error('壁挂位置无效，请避开门窗和墙角，或先移动/移除壁挂家具')
     return pose
   })

@@ -72,7 +72,7 @@ function useKeyboardShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
+      if (e.defaultPrevented || e.isComposing || t?.closest('input, textarea, select, [contenteditable="true"]')) return
       if (document.querySelector('[data-modal]')) return
       const s = useStore.getState()
       if (useWallMountDraft.getState().target) return
@@ -84,6 +84,18 @@ function useKeyboardShortcuts() {
       const id = s.selectedId
       if (!id) return
       const grid = s.moveGrid
+      const item = s.furniture.find(f => f.id === id)
+      if (item?.wallMount && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+        e.preventDefault()
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          // Horizontal arrows follow the wall as viewed from the furniture's front.
+          const step = e.key === 'ArrowRight' ? grid : -grid
+          s.nudgeFurniture(id, Math.cos(item.rotationY) * step, -Math.sin(item.rotationY) * step)
+        } else {
+          s.mountFurniture(id, { ...item.wallMount, bottom: item.wallMount.bottom + (e.key === 'ArrowUp' ? grid : -grid) })
+        }
+        return
+      }
       switch (e.key) {
         case 'ArrowUp':
           s.nudgeFurniture(id, 0, -grid)

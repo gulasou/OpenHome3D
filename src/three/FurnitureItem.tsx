@@ -8,8 +8,10 @@ import { SELECT_EDGE } from '../models/parametric/shared'
 import { useStore } from '../state/store'
 import { MODEL_BLOB_KEY } from './runtime'
 import EdgedModel from './EdgedModel'
-import { WALL_MODELS, furnitureSize, mountSurfaces } from '../gen/wallMount'
+import { wallModelSpec, furnitureSize, mountSurfaces } from '../gen/wallMount'
 import { useWallMountDraft } from '../state/wallMountDraft'
+import { supportsLampLight } from '../models/lampLight'
+import LampLight from './LampLight'
 
 // ---------------------------------------------------------------------------
 // Upload blobs → object URLs (cached for the session; never revoked)
@@ -215,7 +217,8 @@ export default function FurnitureItem({
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
     >
-      <group rotation-y={instance.wallMount ? WALL_MODELS[instance.modelId]?.yaw ?? 0 : 0}><Suspense fallback={null}>{content}</Suspense></group>
+      <group rotation-y={instance.wallMount ? wallModelSpec(instance.modelId)?.yaw ?? 0 : 0}><Suspense fallback={null}>{content}</Suspense></group>
+      {supportsLampLight(instance.modelId) && instance.id !== '__mount-preview__' && <LampLight item={instance} />}
       {/* selection ring always lands on the floor, even for ceiling-mounted pieces */}
       {selected && (
         <group position-y={instance.wallMount ? 0 : -y}>

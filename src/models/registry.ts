@@ -24,6 +24,11 @@ export type FurnitureType =
 
 export type Brand = 'BUILT-IN' | 'KENNEY' | 'KAYKIT' | 'MY UPLOADS'
 
+export interface UploadWallMount {
+  turn: 0 | 1 | 2 | 3
+  /** Fitted bounds before the installation turn and instance scale. */
+  size: [number, number, number]
+}
 /** Unified model description: built-in parametrics, manifest GLBs and user uploads. */
 export interface ModelDef {
   id: string
@@ -36,6 +41,7 @@ export interface ModelDef {
   height?: number
   params?: ParamSpec[] // parametric only
   mount?: 'floor' | 'wall' | 'ceiling'
+  wallMountConfig?: UploadWallMount | null
 }
 
 /**
@@ -43,6 +49,7 @@ export interface ModelDef {
  * the center of the owning room (RoomDef.rect) is [0,0].
  */
 export interface FurnitureInstance {
+  light?: { enabled: boolean; intensity: number; color: string }
   wallMount?: WallMount
   id: string // nanoid-ish; layout-generated ids are room-prefixed ("r1:f3")
   roomId: string // RoomDef.id of the owning room ('' inside the layout engine)
@@ -452,7 +459,20 @@ export function modelsByBrand(): Record<Brand, ModelDef[]> {
 
 /** Register a user-uploaded model definition. */
 export function registerUpload(def: ModelDef): void {
-  uploads.set(def.id, def)
+  uploads.set(def.id, migrateUploadWallMount(def))
+}
+
+/** Migrate the old named exception once; explicit null means disabled, even for wall_plant. */
+export function migrateUploadWallMount(def: ModelDef): ModelDef {
+  if (def.kind !== 'upload' || def.wallMountConfig !== undefined) return def
+  return { ...def, wallMountConfig: def.name.trim().toLowerCase() === 'wall_plant' && def.height
+    ? { turn: 0, size: [def.footprint[0], def.height, def.footprint[1]] } : null }
+}
+export function validUploadWallMount(value: unknown): value is UploadWallMount | null {
+  if (value === null) return true
+  const config = value as UploadWallMount | undefined
+  return !!config && [0, 1, 2, 3].includes(config.turn) && Array.isArray(config.size) && config.size.length === 3
+    && config.size.every(v => typeof v === 'number' && Number.isFinite(v) && v > 0)
 }
 
 /** Remove a user-uploaded model by id. */

@@ -8,7 +8,8 @@ import { ColladaLoader } from 'three/examples/jsm/loaders/ColladaLoader.js'
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import { set } from 'idb-keyval'
 import { useStore } from '../../state/store'
-import type { FurnitureType, ModelDef } from '../../models/registry'
+import type { FurnitureType, ModelDef, UploadWallMount } from '../../models/registry'
+import UploadWallMountControl from '../UploadWallMountControl'
 import { MODEL_BLOB_KEY } from '../../three/runtime'
 import { REFPHOTO_KEY } from '../../lib/thumbnails'
 import { useUI } from '../uiStore'
@@ -145,6 +146,9 @@ export default function UploadModel() {
   const [sizeLine, setSizeLine] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [wallMountConfig, setWallMountConfig] = useState<UploadWallMount | null>(null)
+  const [previewFailed, setPreviewFailed] = useState(false)
+  const loadVersion = useRef(0)
   const [photos, setPhotos] = useState<RefPhoto[]>([])
   const groupRef = useRef<THREE.Group | null>(null)
   const sizeRef = useRef<THREE.Vector3 | null>(null)
@@ -154,11 +158,16 @@ export default function UploadModel() {
 
   // Keep ownership separate from render state so unmount sees every preview.
   useEffect(() => () => {
+    loadVersion.current++
     photoUrls.current.forEach((url) => URL.revokeObjectURL(url))
     photoUrls.current = []
   }, [])
 
   const pickFile = async (f: File) => {
+    const version = ++loadVersion.current
+    setBusy(false)
+    setWallMountConfig(null)
+    setPreviewFailed(false)
     setError(null)
     setSizeLine(null)
     setFile(f)
@@ -168,6 +177,7 @@ export default function UploadModel() {
     setCategory(guessCategory(f.name))
     try {
       const group = await loadFileToGroup(f)
+      if (version !== loadVersion.current) return
       const { size, triangles } = measure(group)
       groupRef.current = group
       sizeRef.current = size
@@ -175,6 +185,7 @@ export default function UploadModel() {
         `${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)} m · ${thousands(triangles)} triangles`,
       )
     } catch {
+      if (version !== loadVersion.current) return
       setFile(null)
       setError(
         '无法读取该文件。注意:不支持引用外部 buffer 的 .gltf — 请导出单个 .glb。Could not read that file; .gltf with external buffers is not supported.',
@@ -194,9 +205,10 @@ export default function UploadModel() {
     setPhotos((prev) => [...prev, ...added])
   }
 
-  const canAdd = !!file && !!groupRef.current && !!name.trim() && !busy
+  const canAdd = !!file && !!groupRef.current && !!name.trim() && !busy && !previewFailed
 
   const onAdd = async () => {
+    const version = loadVersion.current
     const group = groupRef.current
     const size = sizeRef.current
     if (!file || !group || !size) return
@@ -211,9 +223,11 @@ export default function UploadModel() {
           { binary: true },
         )
       })
+      if (version !== loadVersion.current) return
       const blob = new Blob([buffer], { type: 'model/gltf-binary' })
       const id = `upload:${crypto.randomUUID()}`
       await set(MODEL_BLOB_KEY(id), blob)
+      if (version !== loadVersion.current) return
       const def: ModelDef = {
         id,
         name: name.trim(),
@@ -222,6 +236,7 @@ export default function UploadModel() {
         kind: 'upload',
         footprint: [Math.max(size.x, 0.05), Math.max(size.z, 0.05)],
         height: size.y,
+        wallMountConfig,
       }
       addUpload(def)
       for (let i = 0; i < photos.length; i++) {
@@ -230,6 +245,7 @@ export default function UploadModel() {
       pushToast(`已添加 Added: ${def.name}`)
       closeUpload(true)
     } catch {
+      if (version !== loadVersion.current) return
       setError('导出失败 — 请换一个文件试试 Export failed, try a different file.')
       setBusy(false)
     }
@@ -302,6 +318,10 @@ export default function UploadModel() {
             </select>
           </div>
 
+          {groupRef.current && sizeRef.current && <UploadWallMountControl preview source={groupRef.current}
+            footprint={[Math.max(sizeRef.current.x,.05),Math.max(sizeRef.current.z,.05)]}
+            value={wallMountConfig} onChange={setWallMountConfig}
+            onError={message=>{setError(message);setPreviewFailed(true)}}/>}
           <div className="form-row">
             <span className="lbl">参考照片 Reference photos(可选)</span>
             {photos.length > 0 && (

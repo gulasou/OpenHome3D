@@ -39,7 +39,9 @@ import { architecturalFloorPieces, footprintPolygon, polygonArea, polygonContain
 import { useWallMountDraft } from './wallMountDraft'
 import { validateRoomFinishes, finishColors, type RoomFinishes, type RoomFinish } from './roomFinishes'
 import { WALL_T } from '../gen/walls'
+import { supportsLampLight, validLampLight } from '../models/lampLight'
 import { currentDesigns, designScene, type DesignVariant } from './designs'
+import { migrateUploadWallMount, validUploadWallMount, type UploadWallMount } from '../models/registry'
 
 export type PlanTab = 'home' | 'room'
 export type Projection = 'isometric' | 'perspective'
@@ -167,10 +169,12 @@ export interface HGState extends StructureSettings {
   nudgeFurniture: (id: string, dx: number, dz: number) => void
   setFurnitureLocked: (id: string, locked: boolean) => void
   setScale: (id: string, scale: number) => void
+  setLampLight: (id: string, light: NonNullable<FurnitureInstance['light']>) => void
   setParam: (id: string, key: string, value: number | boolean) => void
   resetShape: (id: string) => void
   select: (id: string | null) => void
   addUpload: (def: ModelDef) => void
+  setUploadWallMount: (id: string, config: UploadWallMount | null) => boolean
   removeUpload: (id: string) => void
   exportProject: () => string
   importProject: (json: string) => string | null // null = ok; bilingual error otherwise
@@ -330,12 +334,14 @@ const EDIT_KEYS = [
 const SNAPSHOT_KEYS = [...EDIT_KEYS, 'activeRoomId', 'selectedId', 'selectedOpeningId'] as const
 type SceneSnapshot = Pick<HGState, typeof SNAPSHOT_KEYS[number]>
 type EditSnapshot = SceneSnapshot & {
+  uploadMounts: Record<string, UploadWallMount | null>
   /** Only project replacement restores these; ordinary editing leaves the user's view alone. */
   importSettings?: Pick<HGState, 'projection' | 'moveGrid'>
 }
 function snapshot(state: HGState, includeView = false): EditSnapshot {
   const scene = Object.fromEntries(SNAPSHOT_KEYS.map((key) => [key, state[key]])) as SceneSnapshot
-  return includeView ? { ...scene, importSettings: { projection: state.projection, moveGrid: state.moveGrid } } : scene
+  const uploadMounts = Object.fromEntries(state.uploads.map(def => [def.id, def.wallMountConfig ?? null]))
+  return { ...scene, uploadMounts, ...(includeView ? { importSettings: { projection: state.projection, moveGrid: state.moveGrid } } : {}) }
 }
 
 function persistPlanImage(before: HGState, after: HGState) {
@@ -386,9 +392,11 @@ export const useStore = create<HGState>()(
         }
         const after = { ...before, ...patch }
         if (EDIT_KEYS.some((key) => before[key] !== after[key]) ||
+          (before.uploads !== after.uploads && before.uploads.some(def => after.uploads.some(next => next.id === def.id && JSON.stringify(next.wallMountConfig) !== JSON.stringify(def.wallMountConfig)))) ||
           (includeView && (before.projection !== after.projection || before.moveGrid !== after.moveGrid))) {
           history.record(snapshot(before, includeView))
         }
+        patch.uploads?.forEach(registerUpload)
         rawSet({ ...patch, ...history.flags() })
         persistPlanImage(before, after)
         return true
@@ -403,8 +411,11 @@ export const useStore = create<HGState>()(
         const next = history[direction](snapshot(before), (current, target) =>
           target.importSettings ? snapshot(before, true) : current)
         if (!next) return
-        const { importSettings, ...scene } = next
-        rawSet({ ...scene, ...importSettings, ...history.flags() })
+        const { importSettings, uploadMounts, ...scene } = next
+        // Restore settings only: models uploaded after this snapshot must remain available.
+        const uploads = before.uploads.map(def => Object.hasOwn(uploadMounts, def.id) ? { ...def, wallMountConfig: uploadMounts[def.id] } : def)
+        uploads.forEach(registerUpload)
+        rawSet({ ...scene, uploads, ...importSettings, ...history.flags() })
         persistPlanImage(before, get())
       }
       return {
@@ -990,8 +1001,10 @@ export const useStore = create<HGState>()(
               ...(f.source === 'generated' || f.source === 'manual' ? { source: f.source } : {}),
               ...(typeof f.decor === 'boolean' ? { decor: f.decor } : {}),
               ...(typeof f.locked === 'boolean' ? { locked: f.locked } : {}),
+              ...(f.light !== undefined ? { light: f.light } : {}),
               ...(f.wallMount !== undefined ? { wallMount: f.wallMount } : {}),
             }
+            if (inst.light !== undefined && !validLampLight(inst.light)) return '灯光设置无效 Invalid lamp light'
             if (architecturalHome && inst.wallMount === undefined && !architecturalFurnitureFits(home, inst)) return '家具不在可用空间内 Furniture lies outside usable floor'
             inst.position = architecturalHome || inst.wallMount ? inst.position : clampedPosition(
               inst,
@@ -1235,6 +1248,11 @@ export const useStore = create<HGState>()(
           set({ furniture: s.furniture.map((f) => f.id === id ? { ...f, locked, ...(locked ? {} : { source: 'generated' as const }) } : f) })
         },
 
+        setLampLight: (id, light) => {
+          const s = get(), item = s.furniture.find(f => f.id === id)
+          if (!item || !supportsLampLight(item.modelId) || !validLampLight(light) || JSON.stringify(item.light) === JSON.stringify(light)) return
+          set({ furniture: s.furniture.map(f => f.id === id ? { ...f, light: { ...light }, source: 'manual' } : f) })
+        },
         setScale: (id, scale) => {
           if (!Number.isFinite(scale)) return
           const s = get()
@@ -1278,10 +1296,24 @@ export const useStore = create<HGState>()(
         select: (id) => set({ selectedId: id }),
 
         addUpload: (def) => {
+          def = migrateUploadWallMount(def)
           registerUpload(def)
           const s = get()
           if (s.uploads.some((u) => u.id === def.id)) return
           set({ uploads: [...s.uploads, def] })
+        },
+
+        setUploadWallMount: (id, config) => {
+          const s = get(), model = s.uploads.find(def => def.id === id)
+          if (!model || !validUploadWallMount(config)) return false
+          if (JSON.stringify(model.wallMountConfig ?? null) === JSON.stringify(config)) return true
+          if ([...s.furniture, ...currentDesigns(s).flatMap(d => d.scene.furniture)].some(f => f.modelId === id && f.wallMount)) {
+            rawSet({ structureNotice: '此模型仍有壁挂实例（含其他装修方案），请先取消壁挂再修改设置' })
+            return false
+          }
+          history.end()
+          useWallMountDraft.getState().stop()
+          return set({ uploads: s.uploads.map(def => def.id === id ? { ...def, wallMountConfig: config ? { turn: config.turn, size: [...config.size] } : null } : def) })
         },
 
         removeUpload: (id) => {
@@ -1345,6 +1377,7 @@ export const useStore = create<HGState>()(
         if (state && !isWallColor(state.wallColor)) state.wallColor = SHELL.wall
         if (state && !isWallColor(state.floorColor)) state.floorColor = SHELL.floor
         // restored uploads are metadata-only in storage; re-register them in the live registry
+        if (state) state.uploads = state.uploads.map(migrateUploadWallMount)
         state?.uploads.forEach((u) => registerUpload(u))
         if (state?.planImageKey) void state.restorePlanImage().catch(() => {})
         if (state) state.home = state.home.architecture ? canonicalArchitecturalHome(state.home) : reconcileOpenings(state.home).home

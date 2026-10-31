@@ -65,9 +65,12 @@ if (args.includes('--ephemeral')) {
     } : { type: config.mode === 'legacy' ? 'response_item' : 'event_msg', payload }
     const records = [
       { type: 'session_meta', payload: { id: sid, cwd, history_mode: paginated ? 'paginated' : 'legacy' } },
-      imageEvent,
+      ...(config.mode === 'no-image' || config.mode === 'no-image-detail' ? [] : [imageEvent]),
     ]
     writeFileSync(join(sessions, `rollout-mock-${sid}.jsonl`), records.map(JSON.stringify).join('\n'))
+    if (config.mode === 'no-image-detail' && args.includes('-o')) {
+      writeFileSync(args[args.indexOf('-o') + 1], 'The image generation tool is unavailable for this session.')
+    }
   }
   record({ type: 'ready' })
   if (config.mode === 'hang') await delay(60_000)

@@ -77,6 +77,12 @@ export default function ArchitecturePanel() {
   return <div data-architecture-panel>
     <p className="caption">精确结构 Architectural model · 米 m · 顶视剖切 1.2 m<br/>轮廓、墙线和门窗位置来自原图；高度与尺寸不确定项见下方。Trace geometry; review inferred dimensions below.</p>
     <div className="btn-row"><GhostButton onClick={()=>setReview(true)}>核对原图 Review trace</GhostButton><GhostButton onClick={()=>requestView('top')}>顶视 Top</GhostButton><GhostButton onClick={download}>解析 JSON</GhostButton></div>
+    <NumberInput label="整套墙高 All wall heights" value={plan.levels[0].height} min={.3} max={6} step={.05} unit="m" onCommit={height=>commit({
+      ...plan,
+      levels:plan.levels.map(level=>({...level,height})),
+      walls:plan.walls.map(w=>w.kind==='railing'?w:{...w,height}),
+    })}/>
+    <p className="caption">统一调整所有楼层的普通墙和隔墙，栏杆高度不变。单面墙可在下方“墙体参数”中调整。</p>
     {plan.levels.map(l=><GhostButton key={l.id} onClick={()=>{const space=plan.spaces.find(s=>s.levelId===l.id);if(space){selectRoom(space.id);requestAnimationFrame(()=>requestView('reset'))}setWallId('');setOpeningId('')}}>{l.name} · {l.elevation.toFixed(2)} m</GhostButton>)}
     <div className="lib-group"><strong>空间 Spaces</strong>{plan.spaces.filter(s=>s.levelId===levelId).map(s=><button className={`room-item${s.id===active?' active':''}`} key={s.id} onClick={()=>selectRoom(s.id)}><span>{s.name}</span><span className="caption">{s.kind==='void'?'挑空 Void':s.kind==='stair'?'楼梯 Stair':s.kind==='ledge'?'窗台 Ledge':`${polygonArea(s.polygon).toFixed(2)} m²`}</span></button>)}</div>
     <details><summary>尺寸与不确定项 Dimensions &amp; uncertainty ({plan.warnings.length})</summary>
@@ -94,7 +100,7 @@ export default function ArchitecturePanel() {
       {!dimension && <p className="caption">无可读尺寸标注 No readable dimension anchor</p>}
     </details>
     <details><summary>墙体参数 Walls</summary><select className="input" aria-label="墙体 Wall" value={wall?.id??''} onChange={e=>{setWallId(e.target.value);setOpeningId('')}}>{plan.walls.filter(w=>w.levelId===levelId).map(w=><option key={w.id} value={w.id}>{w.id} · {w.kind} · {wallLength(w).toFixed(2)} m</option>)}</select>
-      {wall&&<><NumberInput label="墙厚 Thickness" value={wall.thickness} min={.02} max={.6} step={.01} unit="m" onCommit={v=>editWall({thickness:v})}/><NumberInput label="墙高 Height" value={wall.height} min={.3} max={6} step={.05} unit="m" onCommit={v=>editWall({height:v})}/></>}
+      {wall&&<><NumberInput label="墙厚 Thickness" value={wall.thickness} min={.02} max={.6} step={.01} unit="m" onCommit={v=>editWall({thickness:v})}/><NumberInput label="单墙高度 Selected wall height" value={wall.height} min={.3} max={6} step={.05} unit="m" onCommit={v=>editWall({height:v})}/></>}
     </details>
     <details><summary>门窗参数 Hosted openings</summary><select className="input" aria-label="门窗 Opening" value={opening?.id??''} onChange={e=>setOpeningId(e.target.value)}>{visibleOpenings.map(o=><option key={o.id} value={o.id}>{o.id} · {o.kind} @ {o.wallId}</option>)}</select>
       {opening&&<><NumberInput label="沿墙中心 Offset" value={opening.offset} min={0} max={50} step={.01} unit="m" onCommit={v=>editOpening({offset:v})}/><NumberInput label="宽 Width" value={opening.width} min={.1} max={15} step={.01} unit="m" onCommit={v=>editOpening({width:v})}/><NumberInput label="底高 Sill" value={opening.sill} min={0} max={4} step={.01} unit="m" onCommit={v=>editOpening({sill:v})}/><NumberInput label="洞高 Height" value={opening.height} min={.1} max={5} step={.01} unit="m" onCommit={v=>editOpening({height:v})}/><div className="btn-row"><GhostButton onClick={()=>editOpening({hinge:opening.hinge==='start'?'end':'start'})}>换铰链 Hinge</GhostButton><GhostButton onClick={()=>editOpening({swing:opening.swing===1?-1:1})}>开向 Swing</GhostButton></div></>}

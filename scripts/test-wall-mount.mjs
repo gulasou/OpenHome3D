@@ -23,6 +23,50 @@ try {
   const item = { id: 'tv', modelId: 'builtin:tv', roomId: 'r', label: 'TV', position: [0,0], rotationY: 0, scale: 1, params: { Width: 1.1 }, source: 'manual' }
   const mount = { host: { kind: 'room', side: 'n' }, side: 1, offset: 3, bottom: 1 }
   const s = () => store.getState()
+  const { registerUpload, removeUpload, migrateUploadWallMount, getModel } = await vite.ssrLoadModule('/src/models/registry.ts')
+  const plantModel = migrateUploadWallMount({ id:'upload:wall-plant-test', name:'wall_plant', kind:'upload', brand:'MY UPLOADS', type:'DECOR', footprint:[.2,.1], height:.35 })
+  const plant = {...item,id:'plant',modelId:plantModel.id,params:{},wallMount:mount}
+  assert.equal(canWallMount(plantModel.id, plantModel), true)
+  assert.equal(canWallMount('upload:other', {...plantModel,name:'plant',wallMountConfig:null}), false)
+  assert.equal(canWallMount(plantModel.id,migrateUploadWallMount({...plantModel,wallMountConfig:null})),false,'new explicit disabled wall_plant stays disabled')
+  const importedPlant = resolveWallFurniture(home,[plant],3,[plantModel])[0]
+  assert.ok(Math.abs(importedPlant.position[1]-(-3+.01+.05))<1e-8,'unregistered package model uses its own depth')
+  registerUpload(plantModel)
+  store.setState({home,furniture:[{...plant,wallMount:undefined}],activeRoomId:'r',wallHeight:3})
+  assert.equal(s().mountFurniture(plant.id,mount),true)
+  s().undo();assert.equal(s().furniture[0].wallMount,undefined)
+  s().redo();assert.deepEqual(s().furniture[0],importedPlant)
+  assert.equal(s().mountFurniture(plant.id,{...mount,bottom:2.9}),false)
+  assert.deepEqual(s().furniture[0],importedPlant)
+  assert.equal(s().unmountFurniture(plant.id),true)
+  removeUpload(plantModel.id)
+  const uploaded={...plantModel,id:'upload:settings',name:'Custom decor',wallMountConfig:null}
+  s().addUpload(uploaded)
+  for(const turn of [0,1,2,3]) {
+    assert.equal(s().setUploadWallMount(uploaded.id,{turn,size:[.2,.35,.1]}),true)
+    for(const side of ['n','s','w','e']) {
+      const candidate={...item,modelId:uploaded.id,params:{},wallMount:{...mount,host:{kind:'room',side}},scale:2}
+      const pose=mountPose(home,candidate,3)
+      assert.ok(pose)
+      assert.deepEqual(furnitureSize(pose),turn%2?[.2,.7,.4]:[.4,.7,.2])
+    }
+  }
+  const config=getModel(uploaded.id).wallMountConfig
+  store.setState({home,furniture:[{...item,modelId:uploaded.id,params:{}}],activeRoomId:'r',wallHeight:3})
+  assert.equal(s().mountFurniture(item.id,mount),true)
+  assert.equal(s().setUploadWallMount(uploaded.id,null),false)
+  s().duplicateDesign()
+  s().unmountFurniture(item.id)
+  assert.equal(s().setUploadWallMount(uploaded.id,{turn:0,size:[.2,.35,.1]}),false,'inactive variant blocks direction edit')
+  store.setState({designs:[],activeDesignId:null})
+  assert.equal(s().setUploadWallMount(uploaded.id,null),true)
+  s().addUpload({...uploaded,id:'upload:later'})
+  s().undo()
+  assert.deepEqual(getModel(uploaded.id).wallMountConfig,config)
+  assert.ok(s().uploads.some(m=>m.id==='upload:later'),'undo preserves later upload')
+  s().redo();assert.equal(getModel(uploaded.id).wallMountConfig,null)
+  assert.equal(s().setUploadWallMount(uploaded.id,{turn:4,size:[.2,.35,.1]}),false)
+  assert.equal(s().setUploadWallMount(uploaded.id,{turn:0,size:[.2,NaN,.1]}),false)
   const checkUnmount = (layout, pose) => {
     store.setState({ home: layout, furniture: [pose], activeRoomId: pose.roomId, wallHeight: 3 })
     assert.equal(s().unmountFurniture(pose.id), true, 'unmount with room for the restored depth')

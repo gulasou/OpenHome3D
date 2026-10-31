@@ -239,6 +239,7 @@ Most users only need `npm run dev`. Maintainers may also use:
 | `npm run smoke` | Layout determinism, bounds, collisions, door avoidance, templates, plan conversion and walls |
 | `npm run smoke:architecture` | Synthetic geometry/import/furniture/project/state regressions for architectural plans |
 | `npm run smoke:precision:ui` | Mocked import/review/cancel flow, native modal isolation, mobile image fit and structural editing |
+| `npm run smoke:wall-height:ui` | Whole-home and individual wall heights, multiple floors, undo, validation and persistence |
 | `npm run smoke:plan-furniture:ui` | Mocked 2D furniture editing, touch drag, exact import, empty drafts and failure recovery |
 | `npm run smoke:editor` | Edit history, preservation, openings, plan-image recovery, search, camera and screenshot regressions |
 | `npm run smoke:ai:live -- --run` | Explicit live check: one recognition and one generated image; requires a dev server and consumes account credits |
@@ -368,17 +369,22 @@ Windows 下会将 npm 安装的 `codex.cmd` / `codex.ps1` 解析为 Codex 的 Ja
 
 1. 在「整宅 Home」里选择单间、一居或两居模板；本机 AI 可用时也可以直接导入户型图。
 2. 在「房间 Room」里调整当前房间类型、面宽、进深和隔墙高度。
+   识别户型在「整宅 Home」使用“整套墙高”统一修改所有楼层普通墙和隔墙（栏杆保留）；“墙体参数 → 单墙高度”仅修改选中的墙。低于门窗或影响壁挂家具时拒绝修改，可撤销。
 3. 点击「换一换 Shuffle」重排未保留的自动家具，再选中单件家具进行移动、旋转、缩放、复制或换模；手工修改后的家具默认保留。
 4. 在顶栏切换视角、轴测/透视、平移模式，以及墙体剖切、门窗、楼板和家具显示。
 5. 用「保存工程 Save」下载完整 `.home3d`，用「打开 Open」恢复，或用「仅布局 Layout」导出兼容旧格式的 JSON；需要概念效果图时，打开「AI 渲染」生成并对比结果。
 
 ### 编辑、保存与 AI 任务
 
+**灯具照明**：内置及模型库的台灯、落地灯、吊灯和壁灯默认开启暖色光源（吊扇、上传模型除外）。选中灯具后可调开关、亮度和颜色，支持撤销、装修方案切换与完整/仅布局工程保存。光源跟随模型位置、方向、缩放和吊灯下垂长度，使用阴影遮挡；漫游及新生成全景同步使用灯光。降低「显示 → 光照调试」的环境亮度和主光亮度可更清楚看到灯光效果。模型库灯罩位置按模型尺寸近似设置。
+
 3D 编辑器静止时停止重绘，旋转、拖动、修改材质或加载模型时自动刷新，减少闲置 CPU/GPU 占用。截图和全景采集会主动更新画面。
 
 **多套装修方案对比**：左侧「装修对比 Compare」点击「复制为新方案」，首次会保留当前布置为方案 A，并进入副本方案 B。分别修改家具、墙纸、地板和房间装修后，点击方案卡片按当前视角切换对比；无需手动保存每次修改。支持重命名、删除确认、撤销/重做和刷新恢复。每套方案保留自己的结构快照，修改不会波及其他方案；原始户型图片、上传模型库与查看设置共用。完整 `.home3d` 工程包含全部方案及其引用资源，「仅布局」仅导出当前方案。新建/导入另一户型会清空当前方案组，操作可撤销。已有全景不会随切换更新，需要重新生成。本版采用单画面切换对比，不含并排视窗。
 
 **家具对齐**：在 3D 场景选中一件未壁挂的家具，左侧「选中 Selection → 对齐参照」可选择所属房间（左右/上下居中），或同房间的另一件家具（四边对齐、左右/上下居中）。方向按户型俯视图的 X/Z 轴，边缘按旋转、缩放后的占地计算；仅移动选中家具，不改变角度和尺寸。非法位置保持原位并提示，支持撤销/重做、刷新恢复和工程保存。本版为按钮对齐，不包含拖动磁吸；壁挂家具继续使用沿墙拖动。
+
+上传模型时可开启“允许壁挂”，在墙面预览中每次旋转 90° 确认贴墙方向；默认关闭。已有上传模型可在选中面板打开“壁挂设置”。保存设置后，再点击“挂到墙上”选择墙面并调整底部离地高度。设置按实际模型尺寸计算，支持撤销/重做、刷新和完整工程保存；同一模型在当前或其他装修方案仍有壁挂实例时，需先取消这些实例的壁挂才能修改。旧版 `wall_plant` 自动保留原有壁挂能力，新上传模型以用户设置为准。
 
 识别户型后，在核对弹窗点击「编辑家具」，即可在原图上添加和调整家具：
 

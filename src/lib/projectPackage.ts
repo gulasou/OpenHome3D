@@ -1,5 +1,5 @@
 import { get, keys, setMany } from 'idb-keyval'
-import { getModel, type ModelDef } from '../models/registry'
+import { getModel, migrateUploadWallMount, validUploadWallMount, type ModelDef } from '../models/registry'
 import { useStore, type CompleteProjectState } from '../state/store'
 import { roomsOverlap, validateOpening } from '../state/home'
 import { ROOM_TYPES } from '../gen/roomTypes'
@@ -12,6 +12,7 @@ import { architecturalFurnitureFits, canonicalArchitecturalHome } from '../gen/a
 import { resolveWallFurniture } from '../gen/wallMount'
 import { validateRoomFinishes, finishColors, type RoomFinish, type RoomFinishes } from '../state/roomFinishes'
 import { currentDesigns, designScene, type DesignVariant } from '../state/designs'
+import { validLampLight } from '../models/lampLight'
 
 const FORMAT = 'home3d-cartoon'
 const VERSION = 1
@@ -158,12 +159,15 @@ function parsePackage(p: ProjectPackage): ProjectPackage {
     requireValue(['BEDS', 'SEATING', 'LIGHTING', 'TABLES', 'STORAGE', 'KITCHEN', 'BATHROOM', 'DECOR', 'OTHER'].includes(def.type), 'upload type')
     requireValue(Array.isArray(def.footprint) && def.footprint.length === 2 && def.footprint.every(positive) && (def.height === undefined || positive(def.height)), 'upload dimensions')
     requireValue(def.mount === undefined || ['floor', 'wall', 'ceiling'].includes(def.mount), 'upload mount')
+    requireValue(def.wallMountConfig === undefined || validUploadWallMount(def.wallMountConfig), 'upload wall mount configuration')
+    model.def = migrateUploadWallMount(def)
     requireValue(text(model.data), 'model data')
     modelIds.add(def.id)
   }
   const instanceIds = new Set<string>()
   const usedModels = new Set<string>()
   for (const f of s.furniture) {
+    requireValue(f?.light === undefined || validLampLight(f.light), 'lamp light settings')
     requireValue(f && text(f.id) && !instanceIds.has(f.id) && roomIds.has(f.roomId) && text(f.label) && (modelIds.has(f.modelId) || getModel(f.modelId)?.kind !== 'upload' && getModel(f.modelId)), 'furniture references')
     requireValue(Array.isArray(f.position) && f.position.length === 2 && f.position.every(finite) && finite(f.rotationY) && positive(f.scale), 'furniture pose')
     requireValue(f.params && typeof f.params === 'object' && !Array.isArray(f.params) && Object.values(f.params).every(value => typeof value === 'boolean' || finite(value)), 'furniture parameters')
@@ -220,7 +224,7 @@ export async function importCompleteProject(json: string): Promise<void> {
     const blob = dataBlob(model.data)
     const header = new DataView(await blob.slice(0, 12).arrayBuffer())
     requireValue(header.byteLength === 12 && header.getUint32(0, true) === 0x46546c67 && header.getUint32(4, true) === 2 && header.getUint32(8, true) === blob.size, 'GLB header')
-    uploads.push({ id, name: model.def.name, kind: 'upload', brand: 'MY UPLOADS', type: model.def.type, footprint: model.def.footprint, height: model.def.height, mount: model.def.mount })
+    uploads.push({ id, name: model.def.name, kind: 'upload', brand: 'MY UPLOADS', type: model.def.type, footprint: model.def.footprint, height: model.def.height, mount: model.def.mount, wallMountConfig: model.def.wallMountConfig })
     entries.push([MODEL_BLOB_KEY(id), blob])
   }
   // One remap across all variants preserves shared instance/model reference photos.

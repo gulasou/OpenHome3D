@@ -4,6 +4,7 @@ import { useGLTF, Edges, Outlines } from '@react-three/drei'
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { EDGE, SELECT_EDGE } from '../models/parametric/shared'
 import { applyToon, toonGradientMap } from '../lib/toon'
+import { fitModelBox } from './modelFit'
 
 /** GLB selection tint (slightly deeper than the parametric SELECT_FILL). */
 const GLB_SELECT_FILL = '#c9d9ff'
@@ -117,19 +118,7 @@ export default function EdgedModel({ url, footprint, selected, hang }: EdgedMode
     return { meshes, box: new THREE.Box3().setFromObject(root) }
   }, [scene])
 
-  const { scaleFactor, offset } = useMemo(() => {
-    const size = new THREE.Vector3()
-    box.getSize(size)
-    const sx = size.x > 1e-6 ? footprint[0] / size.x : 1
-    const sz = size.z > 1e-6 ? footprint[1] / size.z : 1
-    const s = Math.min(sx, sz) // fit inside, uniform
-    const center = new THREE.Vector3()
-    box.getCenter(center)
-    return {
-      scaleFactor: s,
-      offset: new THREE.Vector3(-center.x * s, hang ? -box.max.y * s : -box.min.y * s, -center.z * s),
-    }
-  }, [box, footprint, hang])
+  const { scale: scaleFactor, offset } = useMemo(() => fitModelBox(box, footprint, hang), [box, footprint, hang])
 
   return (
     <group position={offset} scale={scaleFactor}>

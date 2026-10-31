@@ -8,6 +8,8 @@ import { canWallMount } from '../gen/wallMount'
 import { useWallMountDraft } from '../state/wallMountDraft'
 import { Checkbox, GhostButton, NumberInput, Section, Slider } from './components'
 import FurnitureAlignment from './FurnitureAlignment'
+import { DEFAULT_LAMP_LIGHT, supportsLampLight } from '../models/lampLight'
+import UploadWallMountDialog from './UploadWallMountDialog'
 
 interface Photo {
   key: string
@@ -96,6 +98,8 @@ function SelectionView({
   const setFurnitureLocked = useStore((s) => s.setFurnitureLocked)
   const pushToast = useUI((s) => s.pushToast)
   const mounting = useWallMountDraft(s => s.target?.id === inst.id)
+  const upload = useStore(s => s.uploads.find(def => def.id === inst.modelId))
+  const [mountSettings,setMountSettings] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const [photos, setPhotos] = useRefPhotos(inst)
   const addedPhotoUrls = useRef<string[]>([])
@@ -118,7 +122,19 @@ function SelectionView({
     <Section title="选中 Selection">
       <div className="sel-name">{inst.label}</div>
       <div className="sel-source">{isParametric ? '内建 built-in' : '导入模型 imported model'}</div>
+      {upload&&<GhostButton onClick={()=>setMountSettings(true)}>壁挂设置 Wall mounting settings</GhostButton>}
+      {upload&&mountSettings&&<UploadWallMountDialog model={upload} onClose={()=>setMountSettings(false)}/>}
       {!inst.wallMount && !mounting && <FurnitureAlignment inst={inst} />}
+      {supportsLampLight(inst.modelId) && <div className="wall-mount-controls">
+        <Checkbox label="灯具开关 Light on" checked={(inst.light ?? DEFAULT_LAMP_LIGHT).enabled}
+          onChange={enabled => useStore.getState().setLampLight(inst.id, { ...(inst.light ?? DEFAULT_LAMP_LIGHT), enabled })} />
+        <NumberInput label="灯具亮度 Brightness" value={(inst.light ?? DEFAULT_LAMP_LIGHT).intensity} min={0} max={150} step={5}
+          onCommit={intensity => useStore.getState().setLampLight(inst.id, { ...(inst.light ?? DEFAULT_LAMP_LIGHT), intensity })} />
+        <label className="wall-color-control">灯光颜色 Light color<input type="color" aria-label="灯光颜色 Light color"
+          value={(inst.light ?? DEFAULT_LAMP_LIGHT).color} onFocus={() => useStore.getState().beginEdit()} onBlur={() => useStore.getState().endEdit()}
+          onChange={e => useStore.getState().setLampLight(inst.id, { ...(inst.light ?? DEFAULT_LAMP_LIGHT), color: e.target.value })} /></label>
+        <p className="caption">降低“光照调试”中的环境亮度，更容易查看灯光效果。</p>
+      </div>}
 
       {canWallMount(inst.modelId) && <div className="wall-mount-controls">
         <GhostButton onClick={() => useWallMountDraft.getState().start(inst.id)}>{inst.wallMount ? '重新选墙 Choose wall' : '挂到墙上 Mount on wall'}</GhostButton>
@@ -126,7 +142,7 @@ function SelectionView({
         {inst.wallMount && <>
           <NumberInput label="底部离地高度（米）" value={inst.wallMount.bottom} min={0} step={.05} onCommit={bottom => useStore.getState().mountFurniture(inst.id, { ...inst.wallMount!, bottom })} />
           <GhostButton onClick={() => useStore.getState().unmountFurniture(inst.id)}>取消壁挂 Place on floor</GhostButton>
-          <p className="caption">拖动可沿墙移动，朝向自动跟随墙面；换一换时保留。</p>
+          <p className="caption">拖动或 ← → 沿墙移动（以正对墙面为准），↑ ↓ 调整高度；步长跟随网格。朝向自动跟随墙面，换一换时保留。</p>
         </>}
       </div>}
       {!inst.wallMount && <><Checkbox

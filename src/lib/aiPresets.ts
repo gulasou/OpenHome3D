@@ -25,6 +25,13 @@ export interface PresetGroup {
   options: PresetOption[]
 }
 
+export const PRESERVE_TEXTURE_PROMPT =
+  'Create a photorealistic render of the supplied 3D scene. ' +
+  'Preserve the existing wallpaper and floor textures, including their patterns, colors, grain direction, repetition scale, and placement in each room. ' +
+  'Do not replace them with plain paint or different materials. ' +
+  'Preserve the camera angle, room layout, doors, windows, and all furniture. ' +
+  'Improve only lighting, shadows, and material realism while keeping the original texture designs unchanged.'
+
 export const PRESET_GROUPS: PresetGroup[] = [
   {
     id: 'style',
