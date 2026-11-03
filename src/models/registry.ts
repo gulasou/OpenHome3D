@@ -49,6 +49,7 @@ export interface ModelDef {
  * the center of the owning room (RoomDef.rect) is [0,0].
  */
 export interface FurnitureInstance {
+  dimensions?: [number, number, number] // width, height, depth before uniform scale
   light?: { enabled: boolean; intensity: number; color: string }
   wallMount?: WallMount
   id: string // nanoid-ish; layout-generated ids are room-prefixed ("r1:f3")
@@ -489,13 +490,19 @@ export function footprintOf(
   def: ModelDef,
   params?: Record<string, number | boolean>,
   scale = 1,
+  dimensions?: [number, number, number],
 ): [number, number] {
+  if (dimensions) return [dimensions[0] * scale, dimensions[2] * scale]
   const size = typeof params?.Size === 'number' ? params.Size : undefined
   const defaultSize = def.params?.find((param) => param.key === 'Size')?.default
   const sizeScale = size !== undefined && typeof defaultSize === 'number' ? size / defaultSize : 1
   const w = typeof params?.Width === 'number' ? params.Width : def.footprint[0] * sizeScale
   const d = typeof params?.Depth === 'number' ? params.Depth : def.footprint[1] * sizeScale
   return [w * scale, d * scale]
+}
+
+export function validFurnitureDimensions(value: unknown): value is [number, number, number] {
+  return Array.isArray(value) && value.length === 3 && value.every(v => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 100)
 }
 
 /** Default param values for a parametric model (empty record for GLBs). */

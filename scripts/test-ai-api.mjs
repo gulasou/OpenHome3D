@@ -145,6 +145,27 @@ try {
     checks++
   }
 
+  for (const mode of ['image-hang', 'partial-image-hang', 'image-exit-error']) {
+    configure({ mode })
+    const started = Date.now(), result = await request('render')
+    assert.equal(result.ok, true, 'completed image survives stuck or failed CLI cleanup')
+    assert.ok(Date.now() - started < 15_000, 'return image without waiting for CLI timeout')
+    if (mode === 'partial-image-hang') assert.ok(Date.now() - started >= 2_500, 'partial image is not returned')
+    assert.ok(result.image.startsWith('data:image/png;base64,iVBORw0KGgo'))
+    await assertClean()
+    assertUnrelatedPreserved()
+    checks++
+  }
+
+  configure({ mode: 'image-hang' })
+  const cancelReadyImage = request('render')
+  await waitFor(() => events().some(event => event.type === 'ready'), 'completed image before cancellation')
+  assert.equal((await request('render/cancel', {})).cancelled, true)
+  assert.equal((await cancelReadyImage).code, 'cancelled', 'explicit cancellation wins over available image')
+  await assertClean()
+  assertUnrelatedPreserved()
+  checks++
+
   // A successful CLI exit can contain only a text explanation, not an image.
   for (const mode of ['no-image', 'no-image-detail']) {
     configure({ mode })

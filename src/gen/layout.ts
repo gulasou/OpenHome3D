@@ -459,7 +459,7 @@ function commit(
   const qz = quantize(z)
   inst.position = [qx, qz]
   inst.rotationY = Math.round(rot * 10000) / 10000
-  const [w, d] = footprintOf(def, inst.params, inst.scale)
+  const [w, d] = footprintOf(def, inst.params, inst.scale, inst.dimensions)
   const placed: Placed = { inst, box: boxAt(qx, qz, w, d, rot), ghost: extra.ghost ?? false }
   if (extra.side) {
     placed.side = extra.side
@@ -805,7 +805,7 @@ export function generateLayoutDetailed(opts: LayoutOpts): PlacedInstance[] {
   for (const inst of opts.preserved ?? []) {
     const def = ctx.models.get(inst.modelId)
     if (!def) continue
-    const [w, d] = footprintOf(def, inst.params, inst.scale)
+    const [w, d] = footprintOf(def, inst.params, inst.scale, inst.dimensions)
     ctx.placed.push({ inst, box: boxAt(...inst.position, w, d, inst.rotationY), ghost: inst.modelId === 'builtin:rug' })
     ctx.seq = Math.max(ctx.seq, Number(inst.id.match(/(?:^|:)f(\d+)$/)?.[1] ?? 0))
   }

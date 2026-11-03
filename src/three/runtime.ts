@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { useStore } from '../state/store'
 import { homeAABB, homeHeight, homeForRoomLevel } from '../state/home'
 import { fitHomeCamera } from './cameraFit'
+import { localModelSize } from './FurnitureDimensions'
 import { captureTour } from './panoramaCapture'
 import type { TourNode } from '../lib/panorama'
 import { startWalkthrough, type WalkStatus } from './walkthrough'
@@ -88,6 +89,13 @@ export function emitSceneReady(): void {
 // ---------------------------------------------------------------------------
 
 let rootState: RootState | null = null
+
+export function measuredFurnitureSize(id: string): [number,number,number] | null {
+  const item = rootState?.get().scene.getObjectByName(`furniture:${id}`)
+  if (!item?.children[0]) return null
+  const size = localModelSize(item.children[0]).multiply(item.scale)
+  return [size.x,size.y,size.z].every(v => v > 0) ? size.toArray() as [number,number,number] : null
+}
 
 /** Internal: called from Canvas onCreated. */
 export function setRootState(state: RootState): void {

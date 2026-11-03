@@ -24,12 +24,13 @@ export function wallModelSpec(id: string, model = getModel(id)) {
 }
 export const canWallMount = (id: string, model = getModel(id)) => !!wallModelSpec(id, model)
 export function furnitureSize(item: FurnitureInstance, model = getModel(item.modelId)): [number, number, number] {
+  if (item.dimensions) return item.dimensions.map(v => v * item.scale) as [number, number, number]
   const spec = wallModelSpec(item.modelId, model)
   if (item.wallMount && spec) {
     const size = item.modelId === 'builtin:tv' ? [Number(item.params.Width ?? 1.1), Number(item.params.Width ?? 1.1) * 9 / 16, .035] : spec.size
     return size.map(v => v * item.scale) as [number, number, number]
   }
-  const [w, d] = model ? footprintOf(model, item.params, item.scale) : [.5, .5]
+  const [w, d] = model ? footprintOf(model, item.params, item.scale, item.dimensions) : [.5, .5]
   return [w, Number(item.params.Height ?? model?.height ?? 1) * item.scale, d]
 }
 export function furnitureBottom(item: FurnitureInstance, all: FurnitureInstance[], height: number, model = getModel(item.modelId)): number {

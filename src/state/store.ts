@@ -42,6 +42,7 @@ import { WALL_T } from '../gen/walls'
 import { supportsLampLight, validLampLight } from '../models/lampLight'
 import { currentDesigns, designScene, type DesignVariant } from './designs'
 import { migrateUploadWallMount, validUploadWallMount, type UploadWallMount } from '../models/registry'
+import { validFurnitureDimensions } from '../models/registry'
 
 export type PlanTab = 'home' | 'room'
 export type Projection = 'isometric' | 'perspective'
@@ -70,6 +71,7 @@ export interface CompleteProjectState extends StructureSettings {
   designs?: DesignVariant[]
   activeDesignId?: string | null
   roomFinishes?: RoomFinishes
+  ceilingTexture: WallTextureRef | null
   floorTexture: WallTextureRef | null
   wallTexture: WallTextureRef | null
   home: HomeDef
@@ -91,8 +93,10 @@ export interface HGState extends StructureSettings {
   removeDesign: (id: string) => void
   roomFinishes: RoomFinishes
   setRoomFinish: (roomId: string, patch: RoomFinish) => void
-  resetRoomFinish: (roomId: string, surface: 'wall' | 'floor') => void
+  resetRoomFinish: (roomId: string, surface: 'wall' | 'floor' | 'ceiling') => void
+  ceilingTexture: WallTextureRef | null
   floorTexture: WallTextureRef | null
+  setCeilingTexture: (texture: WallTextureRef | null) => void
   setFloorTexture: (texture: WallTextureRef | null) => void
   wallTexture: WallTextureRef | null
   setWallTexture: (texture: WallTextureRef | null) => void
@@ -169,6 +173,7 @@ export interface HGState extends StructureSettings {
   nudgeFurniture: (id: string, dx: number, dz: number) => void
   setFurnitureLocked: (id: string, locked: boolean) => void
   setScale: (id: string, scale: number) => void
+  setFurnitureDimensions: (id: string, dimensions: [number, number, number]) => void
   setLampLight: (id: string, light: NonNullable<FurnitureInstance['light']>) => void
   setParam: (id: string, key: string, value: number | boolean) => void
   resetShape: (id: string) => void
@@ -241,7 +246,7 @@ function clampedPosition(
   roomD: number,
 ): [number, number] {
   const def = getModel(inst.modelId)
-  const [w, d] = def ? footprintOf(def, inst.params, inst.scale) : ([0.5, 0.5] as [number, number])
+  const [w, d] = def ? footprintOf(def, inst.params, inst.scale, inst.dimensions) : ([0.5, 0.5] as [number, number])
   const box = boxAt(x, z, w, d, inst.rotationY)
   return clampToRoom(box.x, box.z, box.w, box.d, roomW, roomD)
 }
@@ -305,6 +310,7 @@ type Persisted = {
   designs?: DesignVariant[]
   activeDesignId?: string | null
   roomFinishes?: RoomFinishes
+  ceilingTexture: WallTextureRef | null
   floorTexture: WallTextureRef | null
   wallTexture: WallTextureRef | null
   home: HomeDef
@@ -328,7 +334,7 @@ type Persisted = {
 const EDIT_KEYS = [
   'designs', 'activeDesignId',
   'roomFinishes',
-  'home', 'seed', 'furniture', 'extras', 'wallHeight', 'wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'cutawayWalls',
+  'home', 'seed', 'furniture', 'extras', 'wallHeight', 'wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'ceilingTexture', 'cutawayWalls',
   'floorSlab', 'windows', 'doorLeaves', 'showFurniture', 'planImageUrl', 'planImageKey',
 ] as const
 const SNAPSHOT_KEYS = [...EDIT_KEYS, 'activeRoomId', 'selectedId', 'selectedOpeningId'] as const
@@ -436,7 +442,7 @@ export const useStore = create<HGState>()(
           if (!design || id === s.activeDesignId) return
           history.end()
           useWallMountDraft.getState().stop()
-          set({ ...design.scene, designs: currentDesigns(s), activeDesignId: id,
+          set({ ...designScene(design.scene), designs: currentDesigns(s), activeDesignId: id,
             activeRoomId: design.scene.home.rooms.some(r => r.id === s.activeRoomId) ? s.activeRoomId : design.scene.home.rooms[0].id,
             selectedId: null, selectedOpeningId: null, structureNotice: null })
         },
@@ -455,7 +461,7 @@ export const useStore = create<HGState>()(
           if (id !== s.activeDesignId) { set({ designs }); return }
           useWallMountDraft.getState().stop()
           const next = designs[0]
-          set({ ...next.scene, designs, activeDesignId: next.id, activeRoomId: next.scene.home.rooms[0].id,
+          set({ ...designScene(next.scene), designs, activeDesignId: next.id, activeRoomId: next.scene.home.rooms[0].id,
             selectedId: null, selectedOpeningId: null, structureNotice: null })
         },
         planTab: 'room',
@@ -469,7 +475,7 @@ export const useStore = create<HGState>()(
         },
         resetRoomFinish: (roomId, surface) => {
           const s = get(), finish = { ...s.roomFinishes[roomId] }
-          delete finish[`${surface}Color`]; delete finish[`${surface}Texture`]
+          if (surface !== 'ceiling') delete finish[`${surface}Color`]; delete finish[`${surface}Texture`]
           const roomFinishes = { ...s.roomFinishes }
           if (Object.keys(finish).length) roomFinishes[roomId] = finish
           else delete roomFinishes[roomId]
@@ -480,7 +486,14 @@ export const useStore = create<HGState>()(
         wallHeight: init.wallHeight,
         wallColor: SHELL.wall,
         floorColor: SHELL.floor,
+        ceilingTexture: null,
         floorTexture: null,
+        setCeilingTexture: (texture) => {
+          if (texture !== null && !validWallTexture(texture)) return
+          const previous = get().ceilingTexture
+          if (previous?.key === texture?.key && previous?.widthM === texture?.widthM) return
+          set({ ceilingTexture: texture ? { key: texture.key, widthM: texture.widthM } : null })
+        },
         setFloorTexture: (texture) => {
           if (texture !== null && !validWallTexture(texture)) return
           const previous = get().floorTexture
@@ -523,6 +536,7 @@ export const useStore = create<HGState>()(
             wallTexture: project.wallTexture ?? null,
             roomFinishes: project.roomFinishes ?? {},
             floorColor: project.floorColor ?? SHELL.floor,
+            ceilingTexture: project.ceilingTexture ?? null,
             floorTexture: project.floorTexture ?? null,
             uploads,
             ...structurePatch(project.home, null),
@@ -979,6 +993,7 @@ export const useStore = create<HGState>()(
             if (architecturalHome && (!Number.isFinite(f.scale) || f.scale <= 0)) return '家具缩放无效 Invalid furniture scale'
             const room = roomById(home, idMap.get(f.roomId) ?? '') ?? fallbackRoom
             const params = defaultParams(def)
+            if (f.dimensions !== undefined && !validFurnitureDimensions(f.dimensions)) return '家具尺寸无效 Invalid furniture dimensions'
             for (const spec of def.params ?? []) {
               const value = f.params?.[spec.key]
               if (spec.kind === 'boolean' && typeof value === 'boolean') params[spec.key] = value
@@ -997,6 +1012,7 @@ export const useStore = create<HGState>()(
               ],
               rotationY: Number.isFinite(f.rotationY) ? f.rotationY : 0,
               params,
+              ...(f.dimensions ? { dimensions: f.dimensions } : {}),
               scale: architecturalHome ? f.scale : clamp(Number.isFinite(f.scale) ? f.scale : 1, 0.1, 2),
               ...(f.source === 'generated' || f.source === 'manual' ? { source: f.source } : {}),
               ...(typeof f.decor === 'boolean' ? { decor: f.decor } : {}),
@@ -1026,6 +1042,7 @@ export const useStore = create<HGState>()(
             roomFinishes: Object.fromEntries(Object.entries(finishColors(p.roomFinishes ?? {})).flatMap(([id, f]) => idMap.has(id) ? [[idMap.get(id)!, f]] : [])),
             floorColor: p.floorColor ?? SHELL.floor,
             wallTexture: null,
+            ceilingTexture: null,
             floorTexture: null,
             home,
             furniture,
@@ -1126,7 +1143,7 @@ export const useStore = create<HGState>()(
           const s = get(), item = s.furniture.find(f => f.id === id), room = item && roomById(s.home, item.roomId)
           if (!item?.wallMount || !room) return false
           const { wallMount: _mount, ...candidate } = item
-          const def = getModel(candidate.modelId)!, [w, d] = footprintOf(def, candidate.params, candidate.scale)
+          const def = getModel(candidate.modelId)!, [w, d] = footprintOf(def, candidate.params, candidate.scale, candidate.dimensions)
           // Restoring a stand can increase depth; keep its back clear of the host wall.
           const outward = Math.max(0, (d - furnitureSize(item)[2]) / 2)
           candidate.position = [item.position[0] + Math.sin(item.rotationY) * outward, item.position[1] + Math.cos(item.rotationY) * outward]
@@ -1186,7 +1203,7 @@ export const useStore = create<HGState>()(
           // Room centering uses its plan axes; irregular outlines still require a legal placement.
           if (!target && alignment !== 'centerX' && alignment !== 'centerZ') return
           const bounds = (f: FurnitureInstance) => {
-            const [w, d] = footprintOf(getModel(f.modelId)!, f.params, f.scale)
+            const [w, d] = footprintOf(getModel(f.modelId)!, f.params, f.scale, f.dimensions)
             return boxAt(...f.position, w, d, f.rotationY)
           }
           const own = bounds(item), reference = target ? bounds(target) : { x: 0, z: 0, w: room.rect.w, d: room.rect.d }
@@ -1202,7 +1219,7 @@ export const useStore = create<HGState>()(
           }
           if (position.every((v, i) => Math.abs(v - item.position[i]) < 1e-8)) return
           const candidate: FurnitureInstance = { ...item, position, source: 'manual' }
-          const [w, d] = footprintOf(getModel(item.modelId)!, item.params, item.scale)
+          const [w, d] = footprintOf(getModel(item.modelId)!, item.params, item.scale, item.dimensions)
           const holes = !s.home.architecture && room.partitionHeight > 0
             ? [footprintPolygon([room.rect.x - room.rect.w * .3, room.rect.z - room.rect.d * .15], room.rect.w * .4, WALL_T, 0)] : []
           if (!polygonContainsPolygon(roomPolygon(s.home, item.roomId), footprintPolygon([room.rect.x + position[0], room.rect.z + position[1]], w, d, item.rotationY), holes)
@@ -1253,6 +1270,21 @@ export const useStore = create<HGState>()(
           if (!item || !supportsLampLight(item.modelId) || !validLampLight(light) || JSON.stringify(item.light) === JSON.stringify(light)) return
           set({ furniture: s.furniture.map(f => f.id === id ? { ...f, light: { ...light }, source: 'manual' } : f) })
         },
+        setFurnitureDimensions: (id, dimensions) => {
+          const s = get(), item = s.furniture.find(f => f.id === id)
+          if (!item || !validFurnitureDimensions(dimensions) || JSON.stringify(item.dimensions) === JSON.stringify(dimensions)) return
+          const candidate = { ...item, dimensions: [...dimensions] as [number, number, number], source: 'manual' as const }
+          if (!item.wallMount) {
+            const room = roomById(s.home, item.roomId)!
+            const [w,d] = footprintOf(getModel(item.modelId)!, item.params, item.scale, dimensions)
+            const holes = !s.home.architecture && room.partitionHeight > 0
+              ? [footprintPolygon([room.rect.x-room.rect.w*.3,room.rect.z-room.rect.d*.15],room.rect.w*.4,WALL_T,0)] : []
+            if (!polygonContainsPolygon(roomPolygon(s.home,item.roomId), footprintPolygon([room.rect.x+item.position[0],room.rect.z+item.position[1]],w,d,item.rotationY), holes) || !architecturalFurnitureFits(s.home,candidate)) {
+              rawSet({ structureNotice: '此尺寸超出可用空间，请先移动家具或减小尺寸' }); return
+            }
+          }
+          set({ furniture: s.furniture.map(f => f.id === id ? candidate : f) })
+        },
         setScale: (id, scale) => {
           if (!Number.isFinite(scale)) return
           const s = get()
@@ -1285,11 +1317,11 @@ export const useStore = create<HGState>()(
           const def = item && getModel(item.modelId)
           if (!item || !def) return
           const params = defaultParams(def)
-          if (item.scale === 1 && Object.keys(item.params).length === Object.keys(params).length &&
+          if (!item.dimensions && item.scale === 1 && Object.keys(item.params).length === Object.keys(params).length &&
             Object.entries(params).every(([key, value]) => item.params[key] === value)) return
           set({
             furniture: s.furniture.map((f) => f.id === id
-              ? reclampInstance({ ...f, source: 'manual', params, scale: 1 }, s.home) : f),
+              ? reclampInstance({ ...f, source: 'manual', params, scale: 1, dimensions: undefined }, s.home) : f),
           })
         },
 
@@ -1343,6 +1375,7 @@ export const useStore = create<HGState>()(
         activeDesignId: s.activeDesignId,
         wallTexture: s.wallTexture,
         roomFinishes: s.roomFinishes,
+        ceilingTexture: s.ceilingTexture,
         floorTexture: s.floorTexture,
         home: s.home,
         seed: s.seed,
@@ -1373,6 +1406,7 @@ export const useStore = create<HGState>()(
           state.roomFinishes ??= {}
         }
         if (state && !validWallTexture(state.wallTexture)) state.wallTexture = null
+        if (state && !validWallTexture(state.ceilingTexture)) state.ceilingTexture = null
         if (state && !validWallTexture(state.floorTexture)) state.floorTexture = null
         if (state && !isWallColor(state.wallColor)) state.wallColor = SHELL.wall
         if (state && !isWallColor(state.floorColor)) state.floorColor = SHELL.floor

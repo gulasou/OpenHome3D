@@ -67,10 +67,10 @@ export async function waitForPanoramaAssets(root: RootState, levelId: string, si
     await frame(); signal.throwIfAborted()
     if (usePanoramaCapture.getState().error) throw new Error(`模型加载失败：${usePanoramaCapture.getState().error}`)
     const scene = root.get().scene
-    const textureReady = (['wall', 'floor'] as const).every(surface => {
+    const textureReady = (['wall', 'floor', 'ceiling'] as const).every(surface => {
       const texture = scene.getObjectByName(`${surface}-texture-assets`)?.userData
-      if (texture?.error) throw new Error(`${surface === 'wall' ? '墙面' : '地板'}贴图加载失败：${texture.error}`)
-      const field = surface === 'wall' ? 'wallTexture' : 'floorTexture'
+      if (texture?.error) throw new Error(`${surface === 'ceiling' ? '天花板' : surface === 'wall' ? '墙面' : '地板'}贴图加载失败：${texture.error}`)
+      const field = `${surface}Texture` as const
       const refs = [state[field], ...state.home.rooms.filter(r => !state.home.architecture || state.home.architecture.spaces.some(s => s.id === r.id && s.levelId === levelId))
         .map(r => state.roomFinishes[r.id]?.[field])]
       return refs.every(ref => {

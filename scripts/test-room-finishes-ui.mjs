@@ -33,7 +33,7 @@ try {
     await settle()
     return page.evaluate(async ({origin,direction}) => {
       const { Raycaster,Vector3 }=await import('/node_modules/three/build/three.module.js')
-      const group=window.__three.get().scene.getObjectByName('editor-level'), meshes=[];group.updateWorldMatrix(true,true)
+      const group=window.__three.get().scene, meshes=[];group.updateWorldMatrix(true,true)
       group.traverse(o=>{if(o.type==='Mesh')meshes.push(o)})
       const hit=new Raycaster(new Vector3(...origin),new Vector3(...direction)).intersectObjects(meshes,false)[0]
       if(!hit)return null
@@ -61,11 +61,24 @@ try {
   await (await page.$('[data-surface=floor] input[type=file]')).uploadFile(file)
   await page.waitForFunction(()=>!!window.__store.getState().roomFinishes.a.floorTexture)
   await settle();assert.equal((await sample([-2,1,0],[0,-1,0])).map,true)
+  await (await page.$('[data-surface=ceiling] input[type=file]')).uploadFile(file)
+  await page.waitForFunction(()=>!!window.__store.getState().roomFinishes.a.ceilingTexture)
+  await page.$eval('input[aria-label="天花板纹理宽度（米）"]',input=>{input.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'2');input.dispatchEvent(new Event('input',{bubbles:true}));input.blur()})
+  await select('')
+  await (await page.$('[data-surface=ceiling] input[type=file]')).uploadFile(file)
+  await page.waitForFunction(()=>!!window.__store.getState().ceilingTexture)
   await page.keyboard.press('Escape')
   await page.screenshot({path:'.local/room-finishes/ordinary.png'})
   const snapshot=await page.evaluate(()=>structuredClone(window.__store.getState().roomFinishes))
   const packed=await page.evaluate(async()=>await (await import('/src/lib/projectPackage.ts')).exportCompleteProject())
   assert.ok(JSON.parse(packed).roomFinishes.a.wallTexture.image.startsWith('data:image/jpeg;'))
+  assert.equal(JSON.parse(packed).roomFinishes.a.ceilingTexture.widthM,2)
+  assert.ok(JSON.parse(packed).ceilingTexture.image.startsWith('data:image/jpeg;'))
+  const badCeiling=JSON.parse(packed);badCeiling.ceilingTexture.image='bad'
+  assert.equal(await page.evaluate(async json=>{
+    const before=window.__store.getState().ceilingTexture
+    try{await (await import('/src/lib/projectPackage.ts')).importCompleteProject(json);return false}catch{return before===window.__store.getState().ceilingTexture}
+  },JSON.stringify(badCeiling)),true,'invalid ceiling cannot replace current project')
   const invalid=JSON.parse(packed);invalid.roomFinishes.a.wallTexture.image='bad'
   const rejection=await page.evaluate(async json=>{
     const before=JSON.stringify(window.__store.getState().roomFinishes)
@@ -76,6 +89,7 @@ try {
   assert.equal((await sample([1,1,-1],[-1,0,0])).color,'3366cc')
   await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.loading-veil',{hidden:true})
   assert.equal((await sample([-2,1,0],[0,-1,0])).map,true)
+  assert.equal(await page.evaluate(()=>window.__store.getState().roomFinishes.a.ceilingTexture.widthM),2)
   await page.click('button[title="显示 Display"]');await select('')
   await (await page.$('[data-surface=wall] input[type=file]')).uploadFile(file)
   await page.waitForFunction(()=>!!window.__store.getState().wallTexture)
@@ -95,6 +109,19 @@ try {
     const {useUI}=await import('/src/ui/uiStore.ts');useUI.getState().openModal({kind:'walk'})
   })
   await page.waitForFunction(()=>!!document.querySelector('.walk-viewer canvas')?.dataset.walkPosition,{timeout:60000})
+  assert.deepEqual((await sample([-2,1.6,0],[0,1,0])).repeat,[.5,1],'room ceiling uses independent width')
+  assert.deepEqual((await sample([2,1.6,0],[0,1,0])).repeat,[1,2],'other room inherits ceiling')
+  await page.evaluate(()=>window.__store.getState().setRoomFinish('b',{ceilingTexture:null}))
+  assert.equal((await sample([2,1.6,0],[0,1,0])).map,false)
+  await page.evaluate(()=>window.__store.getState().undo())
+  assert.equal((await sample([2,1.6,0],[0,1,0])).map,true)
+  const ceilingUV=await page.evaluate(()=>{
+    const g=window.__three.get().scene.getObjectByName('panorama-ceilings').geometry
+    return [...Array(g.attributes.position.count).keys()].every(i=>g.attributes.uv.getX(i)===g.attributes.position.getX(i)&&g.attributes.uv.getY(i)===g.attributes.position.getZ(i))
+  });assert.equal(ceilingUV,true,'ceiling UVs stay in world meters')
+  await page.focus('.walk-viewer canvas')
+  for(let i=0;i<9;i++) await page.keyboard.press('ArrowUp')
+  await settle()
   await page.screenshot({path:'.local/room-finishes/walk.png'})
   await page.keyboard.press('Escape');await page.waitForSelector('dialog[open]',{hidden:true})
   const tour=await page.evaluate(async()=>{
@@ -104,9 +131,15 @@ try {
   });assert.equal(tour,true)
   const layout=await page.evaluate(()=>window.__store.getState().exportProject())
   assert.equal(JSON.parse(layout).roomFinishes.a.wallTexture,undefined)
+  assert.equal(JSON.parse(layout).roomFinishes.a.ceilingTexture,undefined)
   await page.evaluate(json=>window.__store.getState().importProject(json),layout)
   assert.equal((await sample([-1,1,-1],[1,0,0])).map,false)
   assert.equal((await sample([-1,1,-1],[1,0,0])).color,snapshot.a.wallColor.slice(1))
+  assert.equal(await page.evaluate(()=>window.__store.getState().ceilingTexture),null)
+  const legacy=JSON.parse(packed);delete legacy.ceilingTexture;delete legacy.roomFinishes.a.ceilingTexture
+  await page.evaluate(async json=>await (await import('/src/lib/projectPackage.ts')).importCompleteProject(json),JSON.stringify(legacy))
+  assert.equal(await page.evaluate(()=>window.__store.getState().ceilingTexture),null,'old package has no ceiling texture')
+  assert.equal(await page.evaluate(()=>window.__store.getState().roomFinishes.a.wallColor),snapshot.a.wallColor)
   await page.evaluate(async texture=>{
     const {architectureToHome}=await import('/src/gen/importArchitecture.ts')
     const rotate=([x,z])=>[(x-z)/Math.sqrt(2),(x+z)/Math.sqrt(2)]
@@ -123,7 +156,7 @@ try {
         {id:`${levelId}window`,wallId:`${levelId}outer0`,kind:'window',operation:'fixed',offset:2,width:1,height:1.1,sill:.7,hinge:'start',swing:1})
     }
     const s=window.__store.getState();s.importHome(architectureToHome(plan),undefined,[])
-    s.setRoomFinish('La',{wallColor:'#cc4433',floorColor:'#33aa55',floorTexture:texture})
+    s.setRoomFinish('La',{wallColor:'#cc4433',floorColor:'#33aa55',floorTexture:texture,ceilingTexture:texture})
     s.setRoomFinish('Lb',{wallColor:'#3366cc',floorColor:'#ddbb44'})
     s.setRoomFinish('Ua',{wallColor:'#aa33aa',floorColor:'#33bbbb'})
     s.selectRoom('La')
@@ -143,6 +176,18 @@ try {
   await page.waitForFunction(()=>!!window.__three.get().scene.getObjectByName('architecture:U'))
   assert.equal((await sample(rotate3([1,1,-1]),rotate3([0,0,1]))).color,'aa33aa','same coordinates on another floor have independent finishes')
   await page.keyboard.press('Escape')
+  await page.evaluate(async()=>{
+    window.__store.getState().selectRoom('La')
+    const {useUI}=await import('/src/ui/uiStore.ts');useUI.getState().openModal({kind:'walk'})
+  })
+  await page.waitForFunction(()=>!!document.querySelector('.walk-viewer canvas')?.dataset.walkPosition,{timeout:60000})
+  assert.equal((await sample(rotate3([1,1.6,-1]),[0,1,0])).map,true,'diagonal room ceiling')
+  assert.equal((await sample(rotate3([1,1.6,1]),[0,1,0])).map,false,'other room has plain ceiling')
+  assert.equal(await sample(rotate3([-1.25,1.6,-1.25]),[0,1,0]),null,'ceiling preserves void')
+  await page.select('[aria-label="漫游楼层"]','U')
+  await page.waitForFunction(()=>!!window.__three.get().scene.getObjectByName('panorama-level:U'))
+  assert.equal((await sample(rotate3([1,1.6,-1]),[0,1,0])).map,false,'upstairs does not inherit downstairs ceiling')
+  await page.keyboard.press('Escape')
   assert.deepEqual(errors,[])
-  console.log('Room finishes UI: ordinary/diagonal wall sides, floors/voids/repair strips, multiple floors, uploads, tiling, inheritance, scope race, save/reload, invalid image, walkthrough and panorama passed')
+  console.log('Room finishes UI: walls/floors/ceilings, diagonal rooms/voids/repair strips, multiple floors, uploads, tiling, inheritance, scope race, save/reload, old package/invalid image, walkthrough and panorama passed')
 } finally {await browser.close()}

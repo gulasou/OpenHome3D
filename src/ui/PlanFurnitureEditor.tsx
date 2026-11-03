@@ -189,7 +189,7 @@ export default function PlanFurnitureEditor({ home, image, opacity, furniture, o
       onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
       {visible.map(item => {
         const model = getModel(item.modelId)!, room = rooms.find(value => value.id === item.roomId)!
-        const [w, d] = footprintOf(model, item.params, item.scale)
+        const [w, d] = footprintOf(model, item.params, item.scale, item.dimensions)
         const center: [number, number] = [room.rect.x + item.position[0], room.rect.z + item.position[1]]
         const corners = footprintPolygon(center, w, d, item.rotationY)
         const points = corners.map(([x, z]) => `${x / plan.source.scale},${z / plan.source.scale}`).join(' ')

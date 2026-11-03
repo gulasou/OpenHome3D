@@ -112,7 +112,7 @@ export default function PanoramaTour() {
         {furniture.filter(f => levelRooms.some(r => r.room.id === f.roomId)).map(f => {
           const model = getModel(f.modelId), r = home.rooms.find(r => r.id === f.roomId)!
           if (!model) return null
-          const [w, d] = footprintOf(model, f.params, f.scale)
+          const [w, d] = footprintOf(model, f.params, f.scale, f.dimensions)
           return <polygon key={f.id} points={polygonPoints(footprintPolygon([r.rect.x + f.position[0], r.rect.z + f.position[1]], w, d, f.rotationY))} fill="var(--paper)" stroke="var(--ink)" strokeWidth=".025"/>
         })}
         {levelRooms.map(r => points[r.room.id] && <g key={r.room.id} data-tour-point={r.room.id}><circle cx={points[r.room.id]![0]} cy={points[r.room.id]![1]} r={Math.max(width, depth) / 35} fill={r.room.id === roomId ? 'var(--yellow)' : 'var(--blue)'} stroke="var(--ink)" strokeWidth=".03"/>

@@ -1,6 +1,6 @@
 import type { ArchitecturalPlan, PlanPoint, RecognizedFurniture } from '../state/architecture'
 import type { HomeDef, RoomDef } from '../state/home'
-import { allModels, defaultParams, footprintOf, getModel, type FurnitureInstance, type ModelDef } from '../models/registry'
+import { allModels, defaultParams, footprintOf, getModel, validFurnitureDimensions, type FurnitureInstance, type ModelDef } from '../models/registry'
 import { clamp } from '../lib/geom'
 import { generateLayout } from './layout'
 import { footprintPolygon, polygonContainsFootprint, wallFootprint, wallLength } from './architectureGeometry'
@@ -43,7 +43,7 @@ export function architecturalFurnitureFits(home: HomeDef, item: FurnitureInstanc
   const space = plan.spaces.find(s => s.id === item.roomId)
   const room = home.rooms.find(r => r.id === item.roomId)
   if (!def || !room || !space || !allowsFurniture(space.kind)) return false
-  const [width, depth] = footprintOf(def, item.params, item.scale)
+  const [width, depth] = footprintOf(def, item.params, item.scale, item.dimensions)
   return polygonContainsFootprint(space.polygon, [room.rect.x + item.position[0], room.rect.z + item.position[1]], width, depth, item.rotationY, architecturalObstacles(plan, space.levelId))
 }
 
@@ -127,7 +127,7 @@ function matchFurniture(source: RecognizedFurniture, room: RoomDef, home: HomeDe
   const plan = home.architecture!, space = plan.spaces.find(s => s.id === room.id)!
   const obstacles = architecturalObstacles(plan, space.levelId)
   for (const { instance, def } of matches) {
-    const [width, depth] = footprintOf(def, instance.params, instance.scale)
+    const [width, depth] = footprintOf(def, instance.params, instance.scale, instance.dimensions)
     const offset = BED_OFFSETS.find(([dx, dz]) => polygonContainsFootprint(space.polygon, [source.center[0] + dx, source.center[1] + dz], width, depth, instance.rotationY, obstacles))
     if (offset) {
       warnings.push(`${source.label || '床'} (${room.name})：匹配床为避墙/门微移 ${(Math.hypot(...offset) * 100).toFixed(1)} cm（东 ${Math.round(offset[0] * 100)} cm，南 ${Math.round(offset[1] * 100)} cm）/ Bed shifted within 20 cm; original trace retained`)
@@ -178,6 +178,7 @@ export function validateFurnitureDraft(home: HomeDef, furniture: FurnitureInstan
   if (!home.architecture || !Array.isArray(furniture)) throw new Error('家具草稿需要精确户型 Architectural plan required')
   const ids = new Set<string>()
   for (const item of furniture) {
+    if (item.dimensions !== undefined && !validFurnitureDimensions(item.dimensions)) throw new Error('家具尺寸无效 Invalid furniture dimensions')
     const def = getModel(item.modelId)
     if (!def || typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.label !== 'string' || !home.rooms.some(room => room.id === item.roomId)
       || !Array.isArray(item.position) || item.position.length !== 2 || !item.position.every(Number.isFinite)
@@ -193,7 +194,7 @@ export function validateFurnitureDraft(home: HomeDef, furniture: FurnitureInstan
         throw new Error(`家具参数无效 Invalid parameter: ${spec.label}`)
       }
     }
-    if (!footprintOf(def, item.params, item.scale).every(value => Number.isFinite(value) && value > 0)
+    if (!footprintOf(def, item.params, item.scale, item.dimensions).every(value => Number.isFinite(value) && value > 0)
       || !architecturalFurnitureFits(home, item, def)) throw new Error('家具超出房间或占用墙、门区、楼梯及挑空，请调整位置 Furniture outside usable floor')
     ids.add(item.id)
   }

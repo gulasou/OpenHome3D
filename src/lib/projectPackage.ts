@@ -1,5 +1,5 @@
 import { get, keys, setMany } from 'idb-keyval'
-import { getModel, migrateUploadWallMount, validUploadWallMount, type ModelDef } from '../models/registry'
+import { getModel, migrateUploadWallMount, validUploadWallMount, validFurnitureDimensions, type ModelDef } from '../models/registry'
 import { useStore, type CompleteProjectState } from '../state/store'
 import { roomsOverlap, validateOpening } from '../state/home'
 import { ROOM_TYPES } from '../gen/roomTypes'
@@ -21,18 +21,20 @@ interface PackedPhoto { owner: 'instance' | 'model'; id: string; index: number; 
 interface ProjectPackage {
   format: typeof FORMAT
   version: typeof VERSION
-  scene: Omit<CompleteProjectState, 'uploads' | 'wallTexture' | 'floorTexture'>
+  scene: Omit<CompleteProjectState, 'uploads' | 'wallTexture' | 'floorTexture' | 'ceilingTexture'>
+  ceilingTexture?: { image: string; widthM: number } | null
   floorTexture?: { image: string; widthM: number } | null
   wallTexture?: { image: string; widthM: number } | null
-  roomFinishes?: Record<string, Omit<RoomFinish, 'wallTexture' | 'floorTexture'> & {
+  roomFinishes?: Record<string, Omit<RoomFinish, 'wallTexture' | 'floorTexture' | 'ceilingTexture'> & {
     wallTexture?: { image: string; widthM: number } | null
+    ceilingTexture?: { image: string; widthM: number } | null
     floorTexture?: { image: string; widthM: number } | null
   }>
   models: PackedModel[]
   photos: PackedPhoto[]
   designs?: { activeId: string; items: (PackedDesign & { id: string; name: string })[] }
 }
-type PackedDesign = Pick<ProjectPackage, 'scene' | 'wallTexture' | 'floorTexture' | 'roomFinishes'>
+type PackedDesign = Pick<ProjectPackage, 'scene' | 'wallTexture' | 'floorTexture' | 'ceilingTexture' | 'roomFinishes'>
 
 function requireValue(valid: unknown, message: string): asserts valid {
   if (!valid) throw new Error(`工程包无效 Invalid project package: ${message}`)
@@ -111,22 +113,24 @@ export async function exportCompleteProject(): Promise<string> {
 async function packDesign(s: CompleteProjectState): Promise<PackedDesign> {
   const scene = sceneFields(s)
   const wallTexture = s.wallTexture ? { image: (await loadWallTexture(s.wallTexture.key)).data, widthM: s.wallTexture.widthM } : null
+  const ceilingTexture = s.ceilingTexture ? { image: (await loadWallTexture(s.ceilingTexture.key)).data, widthM: s.ceilingTexture.widthM } : null
   const floorTexture = s.floorTexture ? { image: (await loadWallTexture(s.floorTexture.key)).data, widthM: s.floorTexture.widthM } : null
   const roomFinishes: ProjectPackage['roomFinishes'] = {}
   for (const [id, f] of Object.entries(s.roomFinishes ?? {})) {
     const packed: NonNullable<ProjectPackage['roomFinishes']>[string] = { ...finishColors({ [id]: f })[id] }
-    for (const field of ['wallTexture', 'floorTexture'] as const) {
+    for (const field of ['wallTexture', 'floorTexture', 'ceilingTexture'] as const) {
       const ref = f[field]
       if (ref !== undefined) packed[field] = ref ? { image: (await loadWallTexture(ref.key)).data, widthM: ref.widthM } : null
     }
     roomFinishes[id] = packed
   }
-  return { scene, wallTexture, floorTexture, roomFinishes }
+  return { scene, wallTexture, floorTexture, ceilingTexture, roomFinishes }
 }
 
 /** Reject incomplete packages before writing any assets or replacing the current scene. */
 function parsePackage(p: ProjectPackage): ProjectPackage {
   requireValue(p?.format === FORMAT && p.version === VERSION, 'unsupported format/version')
+  requireValue(p.ceilingTexture == null || typeof p.ceilingTexture === 'object' && validTextureWidth(p.ceilingTexture.widthM) && typeof p.ceilingTexture.image === 'string', 'ceiling texture')
   requireValue(p.floorTexture == null || typeof p.floorTexture === 'object' && validTextureWidth(p.floorTexture.widthM) && typeof p.floorTexture.image === 'string', 'floor texture')
   requireValue(p.wallTexture == null || typeof p.wallTexture === 'object' && validTextureWidth(p.wallTexture.widthM) && typeof p.wallTexture.image === 'string', 'wall texture')
   const s = p.scene
@@ -167,6 +171,7 @@ function parsePackage(p: ProjectPackage): ProjectPackage {
   const instanceIds = new Set<string>()
   const usedModels = new Set<string>()
   for (const f of s.furniture) {
+    requireValue(f?.dimensions === undefined || validFurnitureDimensions(f.dimensions), 'furniture dimensions')
     requireValue(f?.light === undefined || validLampLight(f.light), 'lamp light settings')
     requireValue(f && text(f.id) && !instanceIds.has(f.id) && roomIds.has(f.roomId) && text(f.label) && (modelIds.has(f.modelId) || getModel(f.modelId)?.kind !== 'upload' && getModel(f.modelId)), 'furniture references')
     requireValue(Array.isArray(f.position) && f.position.length === 2 && f.position.every(finite) && finite(f.rotationY) && positive(f.scale), 'furniture pose')
@@ -187,7 +192,7 @@ function parsePackage(p: ProjectPackage): ProjectPackage {
       ids.add(design.id); names.add(design.name)
       // Reuse the same scene validation; variants cannot recursively contain more variants.
       const validated = parsePackage({ format: FORMAT, version: VERSION, scene: design.scene, wallTexture: design.wallTexture,
-        floorTexture: design.floorTexture, roomFinishes: design.roomFinishes, models: p.models, photos: [] })
+        ceilingTexture: design.ceilingTexture, floorTexture: design.floorTexture, roomFinishes: design.roomFinishes, models: p.models, photos: [] })
       design.scene = validated.scene
       for (const f of design.scene.furniture) { instanceIds.add(f.id); usedModels.add(f.modelId) }
     }
@@ -211,8 +216,8 @@ export async function importCompleteProject(json: string): Promise<void> {
   const entries: [IDBValidKey, Blob | string][] = []
   const images = new Map<string, WallTextureImage>()
   const unpackDesign = async (packed: PackedDesign) => {
-    const { wallTexture, floorTexture, roomFinishes } = await unpackFinishes(packed, entries, images)
-    return { ...sceneFields(packed.scene), roomFinishes, wallTexture, floorTexture,
+    const { wallTexture, floorTexture, ceilingTexture, roomFinishes } = await unpackFinishes(packed, entries, images)
+    return { ...sceneFields(packed.scene), roomFinishes, wallTexture, floorTexture, ceilingTexture,
       furniture: packed.scene.furniture.map(f => ({ ...f, id: instanceIds.get(f.id)!, modelId: modelIds.get(f.modelId) ?? f.modelId })) }
   }
   const current = await unpackDesign(p)
@@ -249,6 +254,8 @@ export async function importCompleteProject(json: string): Promise<void> {
 
 async function unpackFinishes(p: PackedDesign, entries: [IDBValidKey, Blob | string][], images: Map<string, WallTextureImage>) {
   const textureImage = p.wallTexture ? await readWallTextureImage(p.wallTexture.image) : null
+  const ceilingImage = p.ceilingTexture ? await readWallTextureImage(p.ceilingTexture.image) : null
+  const ceilingTexture = p.ceilingTexture ? { key: `${WALL_TEXTURE_PREFIX}${uid()}`, widthM: p.ceilingTexture.widthM } : null
   const floorImage = p.floorTexture ? await readWallTextureImage(p.floorTexture.image) : null
   const floorTexture = p.floorTexture ? { key: `${WALL_TEXTURE_PREFIX}${uid()}`, widthM: p.floorTexture.widthM } : null
   const wallTexture = p.wallTexture ? { key: `${WALL_TEXTURE_PREFIX}${uid()}`, widthM: p.wallTexture.widthM } : null
@@ -257,7 +264,7 @@ async function unpackFinishes(p: PackedDesign, entries: [IDBValidKey, Blob | str
   for (const [id, packed] of Object.entries(p.roomFinishes ?? {})) {
     requireValue(packed && typeof packed === 'object' && !Array.isArray(packed), 'room finish')
     const finish = { ...packed } as RoomFinish
-    for (const field of ['wallTexture', 'floorTexture'] as const) {
+    for (const field of ['wallTexture', 'floorTexture', 'ceilingTexture'] as const) {
       const ref = packed[field]
       if (ref != null) {
         requireValue(validTextureWidth(ref.widthM), 'room texture width')
@@ -268,7 +275,8 @@ async function unpackFinishes(p: PackedDesign, entries: [IDBValidKey, Blob | str
     roomFinishes[id] = finish
   }
   validateRoomFinishes(roomFinishes, p.scene.home)
+  if (ceilingTexture && ceilingImage) { entries.push([ceilingTexture.key, ceilingImage.data]); images.set(ceilingTexture.key, ceilingImage) }
   if (floorTexture && floorImage) { entries.push([floorTexture.key, floorImage.data]); images.set(floorTexture.key, floorImage) }
   if (wallTexture && textureImage) { entries.push([wallTexture.key, textureImage.data]); images.set(wallTexture.key, textureImage) }
-  return { roomFinishes, wallTexture, floorTexture }
+  return { roomFinishes, wallTexture, floorTexture, ceilingTexture }
 }

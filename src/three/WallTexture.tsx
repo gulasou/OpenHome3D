@@ -8,17 +8,18 @@ import { toonGradientMap } from '../lib/toon'
 type Loaded = Record<string, { texture: THREE.Texture | null; error: string }>
 const WallMap = createContext<Loaded>({})
 const FloorMap = createContext<Loaded>({})
+const CeilingMap = createContext<Loaded>({})
 export const textureToken = (ref: WallTextureRef) => `${ref.key}:${ref.widthM}`
 
 /** One texture per surface, kept mounted across floor switches and panorama capture. */
-export function WallTextureProvider({ children, floor = false }: { children: ReactNode; floor?: boolean }) {
-  const field = floor ? 'floorTexture' : 'wallTexture'
+export function WallTextureProvider({ children, floor = false, ceiling = false }: { children: ReactNode; floor?: boolean; ceiling?: boolean }) {
+  const field = ceiling ? 'ceilingTexture' : floor ? 'floorTexture' : 'wallTexture'
   const ref = useStore(s => s[field]), key = ref?.key ?? null
   const finishes = useStore(s => s.roomFinishes)
   const signature = JSON.stringify([...new Map([ref, ...Object.values(finishes).map(f => f[field])]
     .flatMap(r => r ? [[textureToken(r), r] as const] : [])).values()].sort((a, b) => textureToken(a).localeCompare(textureToken(b))))
   const refs: WallTextureRef[] = useMemo(() => JSON.parse(signature), [signature])
-  const MapContext = floor ? FloorMap : WallMap
+  const MapContext = ceiling ? CeilingMap : floor ? FloorMap : WallMap
   const invalidate = useThree(s => s.invalidate)
   const [loaded, setLoaded] = useState<Loaded>({})
   useEffect(() => {
@@ -41,17 +42,17 @@ export function WallTextureProvider({ children, floor = false }: { children: Rea
   }, [refs, invalidate])
   const current = ref ? loaded[textureToken(ref)] : undefined
   return <MapContext.Provider value={loaded}>
-    <group name={floor ? 'floor-texture-assets' : 'wall-texture-assets'} userData={{ key, ready: !key || !!current?.texture, error: current?.error ?? '', textures: loaded }} />
+    <group name={ceiling ? 'ceiling-texture-assets' : floor ? 'floor-texture-assets' : 'wall-texture-assets'} userData={{ key, ready: !key || !!current?.texture, error: current?.error ?? '', textures: loaded }} />
     {children}
   </MapContext.Provider>
 }
 
-export function WallMaterial({ color, floor = false, side = THREE.FrontSide, roomId, attach }: { color: string; floor?: boolean; side?: THREE.Side; roomId?: string; attach?: string }) {
-  const field = floor ? 'floorTexture' : 'wallTexture', colorField = floor ? 'floorColor' : 'wallColor'
+export function WallMaterial({ color, floor = false, ceiling = false, side = THREE.FrontSide, roomId, attach }: { color: string; floor?: boolean; ceiling?: boolean; side?: THREE.Side; roomId?: string; attach?: string }) {
+  const field = ceiling ? 'ceilingTexture' : floor ? 'floorTexture' : 'wallTexture', colorField = floor ? 'floorColor' : 'wallColor'
   const finish = useStore(s => roomId ? s.roomFinishes[roomId] : undefined)
   const global = useStore(s => s[field])
   const ref = finish?.[field] === undefined ? global : finish[field]
-  const loaded = useContext(floor ? FloorMap : WallMap)
+  const loaded = useContext(ceiling ? CeilingMap : floor ? FloorMap : WallMap)
   const texture = ref ? loaded[textureToken(ref)]?.texture ?? null : null
-  return <meshToonMaterial attach={attach} key={texture?.uuid ?? 'solid'} color={texture ? 'white' : finish?.[colorField] ?? color} map={texture} side={side} gradientMap={toonGradientMap()} />
+  return <meshToonMaterial attach={attach} key={texture?.uuid ?? 'solid'} color={texture ? 'white' : ceiling ? color : finish?.[colorField] ?? color} map={texture} side={side} gradientMap={toonGradientMap()} />
 }

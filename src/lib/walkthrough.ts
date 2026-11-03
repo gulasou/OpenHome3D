@@ -89,7 +89,7 @@ export function createWalkMap(home: HomeDef, furniture: FurnitureInstance[], wal
     if (!blocksEye(item)) continue
     const owner = rooms.find(r => r.room.id === item.roomId)?.room, model = getModel(item.modelId)
     if (!owner || !model || model.mount === 'ceiling' || model.id === 'builtin:rug' || (model.height ?? Infinity) <= .05) continue
-    const [w, d] = item.wallMount ? [furnitureSize(item)[0], furnitureSize(item)[2]] : footprintOf(model, item.params, item.scale)
+    const [w, d] = item.wallMount ? [furnitureSize(item)[0], furnitureSize(item)[2]] : footprintOf(model, item.params, item.scale, item.dimensions)
     obstacles.push(footprintPolygon([owner.rect.x + item.position[0], owner.rect.z + item.position[1]], w, d, item.rotationY))
   }
   const covered: PlanPoint[][] = []

@@ -1,11 +1,11 @@
 import type { HGState } from './store'
 
-export const DESIGN_KEYS = ['home', 'seed', 'extras', 'furniture', 'wallHeight', 'wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'roomFinishes'] as const
+export const DESIGN_KEYS = ['home', 'seed', 'extras', 'furniture', 'wallHeight', 'wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'ceilingTexture', 'roomFinishes'] as const
 export type DesignScene = Pick<HGState, typeof DESIGN_KEYS[number]>
 export interface DesignVariant { id: string; name: string; scene: DesignScene }
 
 export function designScene(state: DesignScene): DesignScene {
-  return Object.fromEntries(DESIGN_KEYS.map(key => [key, state[key]])) as DesignScene
+  return Object.fromEntries(DESIGN_KEYS.map(key => [key, key === 'ceilingTexture' ? state[key] ?? null : state[key]])) as DesignScene
 }
 
 /** The open scene is authoritative; inactive variants retain immutable edit snapshots. */

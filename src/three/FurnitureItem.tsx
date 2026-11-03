@@ -12,6 +12,7 @@ import { wallModelSpec, furnitureSize, mountSurfaces } from '../gen/wallMount'
 import { useWallMountDraft } from '../state/wallMountDraft'
 import { supportsLampLight } from '../models/lampLight'
 import LampLight from './LampLight'
+import FurnitureDimensions from './FurnitureDimensions'
 
 // ---------------------------------------------------------------------------
 // Upload blobs → object URLs (cached for the session; never revoked)
@@ -171,7 +172,7 @@ export default function FurnitureItem({
 
   if (!def) return null
 
-  const [footW, footD] = instance.wallMount ? [furnitureSize(instance)[0] / instance.scale, furnitureSize(instance)[2] / instance.scale] : footprintOf(def, instance.params, 1)
+  const [footW, footD] = instance.wallMount ? [furnitureSize(instance)[0] / instance.scale, furnitureSize(instance)[2] / instance.scale] : footprintOf(def, instance.params, 1, instance.dimensions)
   let y = def.mount === 'ceiling' ? mountHeight ?? wallHeight : 0
   // The TV stands on its bench: the layout places both at the same spot — lift
   // the panel by the bench's Height param (renderer-side, instances carry no y).
@@ -217,8 +218,10 @@ export default function FurnitureItem({
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
     >
+      <FurnitureDimensions dimensions={instance.dimensions} revision={JSON.stringify([instance.modelId,instance.params,!!instance.wallMount])}>
       <group rotation-y={instance.wallMount ? wallModelSpec(instance.modelId)?.yaw ?? 0 : 0}><Suspense fallback={null}>{content}</Suspense></group>
       {supportsLampLight(instance.modelId) && instance.id !== '__mount-preview__' && <LampLight item={instance} />}
+      </FurnitureDimensions>
       {/* selection ring always lands on the floor, even for ceiling-mounted pieces */}
       {selected && (
         <group position-y={instance.wallMount ? 0 : -y}>

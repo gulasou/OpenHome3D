@@ -45,5 +45,11 @@ export default function RoomFinishControl() {
           onClick={() => { useStore.getState().endEdit(); useStore.getState().resetRoomFinish(roomId, surface) }}>此{floor ? '地板' : '墙面'}跟随整套默认</button>}
       </div>
     })}
+    <div key={`${roomId}:ceiling`}>
+      <WallTextureControl ceiling roomId={roomId || undefined} />
+      {roomId && <button type="button" className="btn btn-ghost wall-color-reset" data-inherit="ceiling"
+        onClick={() => { useStore.getState().endEdit(); useStore.getState().resetRoomFinish(roomId, 'ceiling') }}>此天花板跟随整套默认</button>}
+      <span className="hint">进入自由漫游抬头查看；已有全景需重新生成。</span>
+    </div>
   </>
 }

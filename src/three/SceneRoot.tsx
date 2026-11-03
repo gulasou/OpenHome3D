@@ -191,6 +191,7 @@ export default function SceneRoot() {
       <Lights levelId={captureLevel ?? undefined}/>
       <WallTextureProvider>
       <WallTextureProvider floor>
+      <WallTextureProvider ceiling>
       <PanoramaAssets key={captureLevel ?? 'editor'} active={capture}>
       <group name={capture ? `panorama-level:${captureLevel}` : 'editor-level'}>
       {architecture && levelId ? <ArchitecturalHome plan={architecture} levelId={levelId} capture={capture} walking={walking}/> : <Home capture={capture} walking={walking}/>}
@@ -213,6 +214,7 @@ export default function SceneRoot() {
         ))}
       </group>
       </PanoramaAssets>
+      </WallTextureProvider>
       </WallTextureProvider>
       </WallTextureProvider>
       <group visible={!capture}>

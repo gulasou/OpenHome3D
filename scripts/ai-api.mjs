@@ -550,24 +550,42 @@ async function handleRender(req, res) {
     // '--' ends option parsing: -i is variadic and would otherwise swallow the prompt
     args.push('--', renderPrompt(ASPECT_WORDS[aspect], prompt, Math.min(parsed.images.length - 1, 5)))
     const rp = runCodex(args, RENDER_TIMEOUT_MS)
-    current.kill = rp.kill
-    const r = await rp
-    if (r.killed) {
+    let cancelled = false, buffer = null, failed = null, checkedSize = -1
+    current.kill = () => { cancelled = true; rp.kill() }
+    // A completed image can precede CLI shutdown (or inherited pipe closure).
+    // Cache the verified task file and only reread it after its size changes.
+    const readResult = async () => {
+      if (cancelled || buffer) return
+      rollout ??= await findOwnedRollout(dir, started - 5_000)
+      if (!rollout || cancelled) return
+      const size = statSync(rollout.file).size
+      if (size === checkedSize) return
+      const result = extractRolloutImage(rollout.file)
+      checkedSize = size; buffer = result.buffer; failed = result.failed
+      if (buffer && !cancelled) rp.kill()
+    }
+    let checking = null
+    const monitor = setInterval(() => {
+      if (!checking) checking = readResult().catch(() => {}).finally(() => { checking = null })
+    }, 2_000)
+    let r
+    try { r = await rp } finally { clearInterval(monitor); await checking }
+    if (cancelled) {
       return send(res, { ok: false, code: 'cancelled', error: 'render cancelled' })
     }
-    if (r.timedOut) {
-      return send(res, { ok: false, code: 'error', error: `渲染超时 render timed out (${RENDER_TIMEOUT_MS / 1000} s)` })
+    // Recover a finished image even if the CLI subsequently exits with an error.
+    await readResult()
+    if (cancelled) return send(res, { ok: false, code: 'cancelled', error: 'render cancelled' })
+    if (!buffer && r.timedOut) {
+      return send(res, { ok: false, code: 'error', error: `渲染超时 render timed out (${RENDER_TIMEOUT_MS / 1000} s)：等待期间未取得完整图片，请检查网络或稍后重试。` })
     }
-    if (r.error || r.code !== 0) {
+    if (!buffer && (r.error || r.code !== 0)) {
       const tail = (r.stderr || '').trim().slice(-300) || r.error || `codex exited with code ${r.code}`
       return send(res, { ok: false, code: 'error', error: tail })
     }
-    const sid = /session id: ([0-9a-f-]+)/.exec(r.stdout)?.[1] ?? /session id: ([0-9a-f-]+)/.exec(r.stderr)?.[1]
-    rollout = await findOwnedRollout(dir, started - 5_000, sid)
     if (!rollout) {
       return send(res, { ok: false, code: 'error', error: 'codex session rollout not found' })
     }
-    const { buffer, failed } = extractRolloutImage(rollout.file)
     if (!buffer) {
       let detail = ''
       try { detail = readFileSync(messageFile, 'utf8').trim().slice(0, 1200) } catch { /* CLI may not produce a final message. */ }

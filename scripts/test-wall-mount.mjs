@@ -23,6 +23,21 @@ try {
   const item = { id: 'tv', modelId: 'builtin:tv', roomId: 'r', label: 'TV', position: [0,0], rotationY: 0, scale: 1, params: { Width: 1.1 }, source: 'manual' }
   const mount = { host: { kind: 'room', side: 'n' }, side: 1, offset: 3, bottom: 1 }
   const s = () => store.getState()
+  store.setState({home,furniture:[item],activeRoomId:'r',wallHeight:3})
+  s().setFurnitureDimensions(item.id,[1.4,.8,.2])
+  assert.deepEqual(furnitureSize(s().furniture[0]),[1.4,.8,.2])
+  s().undo();assert.equal(s().furniture[0].dimensions,undefined)
+  s().redo();assert.deepEqual(s().furniture[0].dimensions,[1.4,.8,.2])
+  const dimensionsLayout=s().exportProject()
+  assert.equal(s().importProject(dimensionsLayout),null)
+  assert.deepEqual(s().furniture[0].dimensions,[1.4,.8,.2])
+  const sizedId=s().furniture[0].id
+  s().mountFurniture(sizedId,mount)
+  const fitted=s().furniture
+  s().setFurnitureDimensions(sizedId,[1.4,4,.2]);assert.equal(s().furniture,fitted,'height cannot exceed wall')
+  s().setFurnitureDimensions(sizedId,[-1,.8,.2]);assert.equal(s().furniture,fitted)
+  const badDimensions=JSON.parse(dimensionsLayout);badDimensions.furniture[0].dimensions=[1,-1,1]
+  assert.ok(s().importProject(JSON.stringify(badDimensions)));assert.equal(s().furniture,fitted)
   const { registerUpload, removeUpload, migrateUploadWallMount, getModel } = await vite.ssrLoadModule('/src/models/registry.ts')
   const plantModel = migrateUploadWallMount({ id:'upload:wall-plant-test', name:'wall_plant', kind:'upload', brand:'MY UPLOADS', type:'DECOR', footprint:[.2,.1], height:.35 })
   const plant = {...item,id:'plant',modelId:plantModel.id,params:{},wallMount:mount}

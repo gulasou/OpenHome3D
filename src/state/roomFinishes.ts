@@ -7,9 +7,10 @@ export interface RoomFinish {
   floorColor?: string
   wallTexture?: WallTextureRef | null
   floorTexture?: WallTextureRef | null
+  ceilingTexture?: WallTextureRef | null
 }
 export type RoomFinishes = Record<string, RoomFinish>
-export const FINISH_FIELDS = ['wallColor', 'floorColor', 'wallTexture', 'floorTexture'] as const
+export const FINISH_FIELDS = ['wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'ceilingTexture'] as const
 
 export function validateRoomFinishes(value: unknown, home: HomeDef): asserts value is RoomFinishes {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('房间装修数据无效')

@@ -65,17 +65,24 @@ if (args.includes('--ephemeral')) {
     } : { type: config.mode === 'legacy' ? 'response_item' : 'event_msg', payload }
     const records = [
       { type: 'session_meta', payload: { id: sid, cwd, history_mode: paginated ? 'paginated' : 'legacy' } },
-      ...(config.mode === 'no-image' || config.mode === 'no-image-detail' ? [] : [imageEvent]),
+      ...(['no-image', 'no-image-detail', 'hang', 'failed'].includes(config.mode) ? [] : [imageEvent]),
     ]
-    writeFileSync(join(sessions, `rollout-mock-${sid}.jsonl`), records.map(JSON.stringify).join('\n'))
+    const file = join(sessions, `rollout-mock-${sid}.jsonl`)
+    const contents = records.map(JSON.stringify).join('\n')
+    if (config.mode === 'partial-image-hang') {
+      const split = contents.length - 30
+      writeFileSync(file, contents.slice(0, split))
+      await delay(2_500)
+      appendFileSync(file, contents.slice(split))
+    } else writeFileSync(file, contents)
     if (config.mode === 'no-image-detail' && args.includes('-o')) {
       writeFileSync(args[args.indexOf('-o') + 1], 'The image generation tool is unavailable for this session.')
     }
   }
   record({ type: 'ready' })
-  if (config.mode === 'hang') await delay(60_000)
+  if (['hang', 'image-hang', 'partial-image-hang'].includes(config.mode)) await delay(60_000)
   await delay(config.execDelay ?? 0)
   if (config.mode === 'wrong-banner' || config.mode === 'no-owned') console.log(`session id: ${unrelatedSid}`)
   else if (config.mode !== 'no-banner') console.log(`session id: ${sid}`)
-  if (config.mode === 'failed') process.exit(1)
+  if (config.mode === 'failed' || config.mode === 'image-exit-error') process.exit(1)
 }

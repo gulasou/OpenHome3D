@@ -32,7 +32,7 @@ export function viewpointFits(home: HomeDef, furniture: FurnitureInstance[], roo
     const owner = home.rooms.find(r => r.id === item.roomId), model = getModel(item.modelId)
     if (!owner || !model || model.mount === 'ceiling' || model.mount === 'wall' || model.id === 'builtin:rug' || (model.height ?? Infinity) <= .05) continue
     if (home.architecture && !home.architecture.spaces.some(s => s.id === owner.id && s.levelId === room.levelId)) continue
-    const [w, d] = item.wallMount ? [furnitureSize(item)[0], furnitureSize(item)[2]] : footprintOf(model, item.params, item.scale)
+    const [w, d] = item.wallMount ? [furnitureSize(item)[0], furnitureSize(item)[2]] : footprintOf(model, item.params, item.scale, item.dimensions)
     holes.push(footprintPolygon([owner.rect.x + item.position[0], owner.rect.z + item.position[1]], w, d, item.rotationY))
   }
   // A small standing clearance also keeps the near plane out of walls.
