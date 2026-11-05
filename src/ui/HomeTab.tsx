@@ -7,7 +7,7 @@ import { useUI } from './uiStore'
 import { HOME_TEMPLATES } from '../gen/templates'
 import { ROOM_TYPES, getRoomType } from '../gen/roomTypes'
 import { planJsonToHome, type ImportReport } from '../gen/importPlan'
-import { aiStatus, cancelAiTask, downscaleImageToPng, understandPlan } from '../lib/ai'
+import { aiStatus, cancelAiTask, downscaleImageToPng, understandPlan, planDetailImages, type PlanDetailImage } from '../lib/ai'
 import { requestView } from '../three/runtime'
 import {
   roomById,
@@ -110,8 +110,11 @@ function ImportRow() {
   const blockingKindRef = useRef<'understand' | 'render'>('understand')
   const pollRef = useRef<number | null>(null)
   const imgRef = useRef<string | null>(null) // image waiting for a free slot
+  const detailsRef = useRef<PlanDetailImage[]>([])
   const startRef = useRef(0) // running: our start; queued: other task's busySince
   const [phase, setPhase] = useState<'idle' | 'running' | 'queued'>('idle')
+  const [provider, setProvider] = useState<'codex' | 'deepseek'>('codex')
+  const [notes, setNotes] = useState('')
   const [elapsed, setElapsed] = useState(0)
   const [importError, setImportError] = useState<string | null>(null)
   const [pending, setPending] = useState<{
@@ -156,6 +159,7 @@ function ImportRow() {
     abortRef.current = null
     stopPolling()
     imgRef.current = null
+    detailsRef.current = []
     setPhase('idle')
     setElapsed(0)
     setPending(null)
@@ -170,7 +174,7 @@ function ImportRow() {
     startRef.current = Date.now()
     setElapsed(0)
     setPhase('running')
-    const res = await understandPlan(dataUrl, ctrl.signal)
+    const res = await understandPlan(dataUrl, ctrl.signal, provider, { details: detailsRef.current, notes })
     if (generation !== generationRef.current) return
     abortRef.current = null
     if (!res.ok) {
@@ -206,7 +210,7 @@ function ImportRow() {
       }
       reset()
       if (res.code === 'auth') {
-        pushToast('codex 未登录,请在终端运行 codex login / codex CLI not logged in')
+        pushToast(provider === 'deepseek' ? res.error : 'codex 未登录,请在终端运行 codex login / codex CLI not logged in')
       } else if (res.code === 'cancelled') {
         pushToast('识别任务被中止 Recognition was killed')
       } else {
@@ -230,13 +234,21 @@ function ImportRow() {
     startRef.current = Date.now()
     setElapsed(0)
     setPhase('running')
-    const dataUrl = await downscaleImageToPng(file, 1600)
+    const dataUrl = await downscaleImageToPng(file, provider === 'deepseek' ? 2400 : 1600)
     if (generation !== generationRef.current) return
     if (!dataUrl) {
       reset()
       pushToast('无法读取图片 Cannot read image')
       if (fileRef.current) fileRef.current.value = ''
       return
+    }
+    try {
+      const details = provider === 'deepseek' ? await planDetailImages(dataUrl) : []
+      if (generation !== generationRef.current) return
+      detailsRef.current = details
+    } catch (error) {
+      if (generation !== generationRef.current) return
+      reset(); pushToast(error instanceof Error ? error.message : '无法准备户型局部图'); return
     }
     imgRef.current = dataUrl
     void recognize(dataUrl)
@@ -275,7 +287,21 @@ function ImportRow() {
     <div style={{ padding: '3px 0' }}>
       <input ref={fileRef} type="file" accept="image/png,image/jpeg" style={{ display: 'none' }}
         onChange={(e) => void onFile(e.target.files?.[0])}/>
-      {import.meta.env.PROD && <p className="caption">本机运行可用：npm run dev + codex login<br />AI import is available in the local dev server.</p>}
+      {import.meta.env.PROD && <p className="caption">本机运行 npm run dev 后可使用 AI 识别。<br />AI import is available in the local dev server.</p>}
+      <label className="caption">识别模型 Recognition model
+        <select className="input" aria-label="户型识别模型" value={provider} disabled={import.meta.env.PROD || phase !== 'idle' || !!pending}
+          onChange={e => setProvider(e.target.value as 'codex' | 'deepseek')}>
+          <option value="codex">Codex</option>
+          <option value="deepseek">DeepSeek</option>
+        </select>
+      </label>
+      {provider === 'deepseek' && <p className="caption">户型图将发送至 DeepSeek 识别，使用你配置的 API 账户。</p>}
+      <label className="caption">补充识别说明（可选）
+        <textarea className="input" aria-label="补充识别说明" maxLength={1200} rows={2} value={notes}
+          disabled={import.meta.env.PROD || phase !== 'idle' || !!pending}
+          placeholder="例如：某处凸出区域是可走入阳台；某个开口没有门扇。"
+          onChange={e => setNotes(e.target.value)} />
+      </label>
       <div className="btn-row"><GhostButton style={miniBtnStyle} disabled={import.meta.env.PROD} onClick={() => fileRef.current?.click()}>
         导入户型图 Import plan
       </GhostButton></div>
@@ -286,7 +312,7 @@ function ImportRow() {
         actions={<><GhostButton onClick={reset}>放弃识别 Cancel</GhostButton>{phase==='queued'&&<GhostButton title="中止上一 AI 任务后开始识别 End the previous AI task" onClick={killPrevious}>中止 Kill</GhostButton>}</>}>
         <div className="plan-recognition" aria-busy="true">
           <span className="plan-recognition-spinner" aria-hidden="true"/>
-          <p role="status">{phase==='queued'?'排队中 Queued…':'正在识别户型 Recognizing…'}</p>
+          <p role="status">{phase==='queued'?'排队中 Queued…':`${provider === 'deepseek' ? 'DeepSeek · ' : ''}正在识别户型 Recognizing…`}</p>
           <p className="plan-recognition-time">{phase==='queued'?'上一任务已运行':'已等待'} {elapsed} 秒</p>
           <p className="caption">{phase==='queued'?'正在等待上一 AI 任务结束，随后自动识别。Waiting for the previous task.':'正在读取墙线、门窗和空间位置，复杂户型可能需要几分钟。Reading walls, openings and rooms; complex plans can take several minutes.'}</p>
           <p className="caption">请在此等待，完成后自动进入原图与解析核对。可随时放弃，当前方案保持不变。Review opens automatically when ready. Cancel to keep your current plan.</p>

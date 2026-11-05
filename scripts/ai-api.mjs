@@ -1,13 +1,12 @@
 import { PLAN_SCHEMA, UNDERSTAND_PROMPT } from './plan-schema.mjs'
 /**
- * Local AI API (dev-server middleware) — powered entirely by the local
- * codex CLI (child processes). No credentials are read by this script:
- * codex authentication lives in $CODEX_HOME/auth.json and is managed by
- * codex itself (`codex login`).
+ * Local AI API (dev-server middleware). Recognition uses Codex or the
+ * DeepSeek vision API; render uses the local Codex CLI. DeepSeek credentials
+ * stay server-side; Codex manages its own authentication (`codex login`).
  *
  *   GET  /api/ai/status  → { ok, codex: { available, reason? }, busy, busySince, busyKind, model }
- *   POST /api/ai/understand  { image: dataURL }
- *                      → { ok, plan, durationMs, engine: 'codex' }
+ *   POST /api/ai/understand  { image: dataURL, provider?: 'codex'|'deepseek' }
+ *                      → { ok, plan, durationMs, engine: 'codex'|'deepseek' }
  *                      → { ok: false, code: 'auth'|'busy'|'cancelled'|'error', error, startedAt? }
  *   POST /api/ai/render  { prompt, image: dataURL, images?: dataURL[], aspect: '1:1'|'3:2'|'2:3' }
  *                      → { ok, image: dataURL, durationMs, model, aspect }
@@ -15,8 +14,8 @@ import { PLAN_SCHEMA, UNDERSTAND_PROMPT } from './plan-schema.mjs'
  *   POST /api/ai/understand/cancel · /api/ai/render/cancel
  *                      → { ok, cancelled }  (escape hatch for a stuck task)
  *
- * Both endpoints run codex exec and share ONE single-flight slot (codex
- * tasks are heavy; one at a time). Errors are HTTP 200 + { ok:false }
+ * Both endpoints share ONE single-flight slot (one AI task at a time).
+ * Errors are HTTP 200 + { ok:false }
  * (only malformed input → 400).
  *
  * Two codex output mechanics, hard-won:
@@ -40,6 +39,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { CODEX_MODEL, CODEX_REASONING_EFFORT, PLAN_REASONING_EFFORT, MODEL_LABEL, MIN_CODEX_VERSION, supportsCodexModel } from './ai-config.mjs'
 import { codexCommand } from './codex-command.mjs'
+import { recognizeDeepSeek } from './deepseek.mjs'
 
 const CODEX_HOME = process.env.CODEX_HOME || join(homedir(), '.codex')
 
@@ -234,7 +234,7 @@ async function codexAvailability() {
 }
 
 // ---------------------------------------------------------------------------
-// Single-flight slot shared by understand + render (one codex task at a time).
+// Single-flight slot shared by understand + render (one AI task at a time).
 // ---------------------------------------------------------------------------
 
 /** @type {{ kind: 'understand'|'render', startedAt: number, kill: (() => void)|null } | null} */
@@ -244,7 +244,7 @@ function busyResponse(res) {
   return send(res, {
     ok: false,
     code: 'busy',
-    error: `another codex task (${codexCurrent.kind}) is running`,
+    error: `another AI task (${codexCurrent.kind}) is running`,
     startedAt: codexCurrent.startedAt,
     kind: codexCurrent.kind,
   })
@@ -305,7 +305,7 @@ async function readImageBody(req, res) {
       send(res, { ok: false, code: 'error', error: 'images must be PNG or JPEG data URLs' }, 400)
       return null
     }
-    images.push({ ext: m[1] === 'jpeg' ? 'jpg' : 'png', data: Buffer.from(m[2], 'base64') })
+    images.push({ ext: m[1] === 'jpeg' ? 'jpg' : 'png', data: Buffer.from(m[2], 'base64'), url: raw })
   }
   return { body, images }
 }
@@ -314,9 +314,25 @@ async function readImageBody(req, res) {
 // Floor-plan recognition: codex exec --output-schema (strict JSON, ephemeral).
 // ---------------------------------------------------------------------------
 
-async function handleUnderstand(req, res) {
+async function handleUnderstand(req, res, deepseek) {
   const parsed = await readImageBody(req, res)
   if (!parsed) return
+  const provider = parsed.body.provider ?? 'codex'
+  if (!['codex', 'deepseek'].includes(provider)) return send(res, { ok: false, code: 'error', error: '不支持的识别模型' }, 400)
+  const notes = parsed.body.notes ?? '', details = parsed.body.details ?? []
+  const source = parsed.images[0]
+  const imageSize = source.ext === 'png' && source.data.length >= 24 && source.data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    ? [source.data.readUInt32BE(16), source.data.readUInt32BE(20)] : null
+  if (typeof notes !== 'string' || notes.length > 1200 || !Array.isArray(details) || details.length > 4
+    || details.some(crop => !crop || typeof crop.image !== 'string' || !DATA_URL_RE.test(crop.image)
+      || !Array.isArray(crop.rect) || crop.rect.length !== 4 || crop.rect.some(n => !Number.isFinite(n) || n < 0 || n > 8192)
+      || crop.rect[2] <= 0 || crop.rect[3] <= 0 || crop.rect[0] + crop.rect[2] > 8192 || crop.rect[1] + crop.rect[3] > 8192)) {
+    return send(res, { ok: false, code: 'error', error: '户型局部图或补充说明无效' }, 400)
+  }
+  if (imageSize && details.some(crop => crop.rect[0] + crop.rect[2] > imageSize[0] || crop.rect[1] + crop.rect[3] > imageSize[1])) {
+    return send(res, { ok: false, code: 'error', error: '户型局部图超出原图范围' }, 400)
+  }
+  if (provider === 'deepseek') return handleDeepSeekUnderstand(req, res, source.url, deepseek, { details, notes: notes.trim(), imageSize })
   const current = await preflight('understand', res)
   if (!current) return
   const started = current.startedAt
@@ -351,7 +367,7 @@ async function handleUnderstand(req, res) {
         '-o',
         outFile,
         '--',
-        UNDERSTAND_PROMPT,
+        UNDERSTAND_PROMPT + (notes.trim() ? `\nUser architectural clarification: ${notes.trim()}` : ''),
       ],
       UNDERSTAND_TIMEOUT_MS,
     )
@@ -381,6 +397,29 @@ async function handleUnderstand(req, res) {
     if (codexCurrent === current) codexCurrent = null
     if (dir) rmSync(dir, { recursive: true, force: true })
   }
+}
+
+async function handleDeepSeekUnderstand(req, res, image, config, options) {
+  if (codexCurrent) return busyResponse(res)
+  if (!config.apiKey) return send(res, { ok: false, code: 'auth', error: '请在项目 .env.local 中填写 DEEPSEEK_API_KEY，然后重启 npm run dev' })
+  if (res.destroyed) return
+  const controller = new AbortController()
+  let cancelled = false, timedOut = false
+  const current = { kind: 'understand', startedAt: Date.now(), kill: () => { cancelled = true; controller.abort() } }
+  codexCurrent = current
+  const disconnected = () => { if (!res.writableEnded) current.kill() }
+  res.on('close', disconnected)
+  const timer = setTimeout(() => { timedOut = true; controller.abort() }, UNDERSTAND_TIMEOUT_MS)
+  try {
+    const plan = await recognizeDeepSeek(image, config, controller.signal, options)
+    if (!cancelled && !timedOut) return send(res, { ok: true, plan, durationMs: Date.now() - current.startedAt, engine: 'deepseek', model: config.model })
+  } catch (error) {
+    if (!cancelled && !timedOut) return send(res, { ok: false, code: error.code ?? 'error', error: error.message })
+  } finally {
+    clearTimeout(timer); res.off('close', disconnected)
+    if (codexCurrent === current) codexCurrent = null
+  }
+  send(res, { ok: false, code: cancelled ? 'cancelled' : 'error', error: cancelled ? 'recognition cancelled' : 'DeepSeek 识别超时（600 秒），请稍后重试' })
 }
 
 // ---------------------------------------------------------------------------
@@ -622,10 +661,11 @@ async function handleRender(req, res) {
   }
 }
 
-async function handleStatus(res) {
+async function handleStatus(res, deepseek) {
   send(res, {
     ok: true,
     codex: await codexAvailability(),
+    deepseek: { available: !!deepseek.apiKey, model: deepseek.model },
     busy: !!codexCurrent,
     busySince: codexCurrent?.startedAt ?? null,
     busyKind: codexCurrent?.kind ?? null,
@@ -635,15 +675,16 @@ async function handleStatus(res) {
 }
 
 /** Vite plugin: mounts the API on the dev server. */
-export function aiApi() {
+export function aiApi({ deepseekApiKey = process.env.DEEPSEEK_API_KEY, deepseekModel = process.env.DEEPSEEK_MODEL } = {}) {
+  const deepseek = { apiKey: deepseekApiKey?.trim(), model: deepseekModel?.trim() || 'deepseek-flash' }
   return {
     name: 'home3d-ai-api',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = (req.url || '').split('?')[0]
         let task
-        if (url === '/api/ai/status' && req.method === 'GET') task = handleStatus(res)
-        else if (url === '/api/ai/understand' && req.method === 'POST') task = handleUnderstand(req, res)
+        if (url === '/api/ai/status' && req.method === 'GET') task = handleStatus(res, deepseek)
+        else if (url === '/api/ai/understand' && req.method === 'POST') task = handleUnderstand(req, res, deepseek)
         else if (url === '/api/ai/render' && req.method === 'POST') task = handleRender(req, res)
         else if (url === '/api/ai/understand/cancel' && req.method === 'POST') {
           return void handleCancel('understand', res)

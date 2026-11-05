@@ -12,3 +12,8 @@ tmp
 
 # Private local floor-plan images, generated projects and test evidence
 .local/
+
+# Local API credentials
+.env
+.env.*
+!.env.example

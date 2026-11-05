@@ -8,7 +8,7 @@
     · <a href="#community--pull-requests">Contribute</a>
     · <a href="#中文使用指南">中文</a>
   </p>
-  <p><sub>Open source · MIT · No OpenHome3D account · No API key · Optional AI runs through your own local Codex CLI</sub></p>
+  <p><sub>Open source · MIT · No OpenHome3D account · Optional AI via your own Codex CLI or DeepSeek API</sub></p>
 </div>
 
 ---
@@ -121,7 +121,7 @@ npm run dev
 
 Open the local URL printed by the terminal. The random port (40000–65000) is cached in `.port`; strict port mode fails if it is occupied. Stop the old service or remove `.port` before restarting to select another port. Built-in models ship with the repository; ordinary startup does not download assets.
 
-To use the optional AI features, also install and sign in to Codex CLI, then run the project check:
+To use Codex recognition and AI rendering, also install and sign in to Codex CLI, then run the project check:
 
 ```bash
 npm i -g @openai/codex@latest
@@ -133,13 +133,28 @@ npm run doctor
 
 On Windows, npm's `codex.cmd` / `codex.ps1` launchers are resolved to the installed Codex JavaScript entry point and run with Node. `HOME3D_CODEX_BIN` also accepts a native `codex.exe` or that JavaScript entry point. Restart the dev server after changing this environment variable.
 
+### DeepSeek 户型识别
+
+在项目根目录将 `.env.example` 复制为 `.env.local`（已有文件则直接编辑），填写你自己的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)：
+
+```dotenv
+DEEPSEEK_API_KEY=你的密钥
+DEEPSEEK_MODEL=deepseek-flash
+```
+
+重启 `npm run dev`，在「整宅 Home → 识别模型」选择 **DeepSeek**，再点击「导入户型图」。沿用原有流程：识别 → 核对户型 → 编辑家具 → 生成 3D；跳过家具编辑时仍可直接导入。模型通过 [DeepSeek 官方图片接口](https://api-docs.deepseek.com/guides/vision/) 识别原图，需使用支持图片输入的模型；不是所有 DeepSeek 文本模型都支持看图。此识别方式无需安装或登录 Codex，AI 渲染仍使用 Codex。
+
+DeepSeek 识别在同一次请求内附带四张重叠局部图，整图最多保留 2400 像素长边，局部图明确标注在整图中的范围。模型描出门窗洞口两端，程序沿所属墙计算中心和宽度；明显偏离宿主墙或超出原图坐标基准的数据会拒绝导入，不自动换到最近墙上。提示词要求区分门扇/开启弧线与真实隔墙，保留通道开口和未标注的外凸空间。识别前可在「补充识别说明」填入已确认的阳台、飘窗、无门通道等信息；两种识别模型均接受说明。局部图增加输入图片用量，但不额外发起第二次识别；仍需在核对页确认实际位置，不能保证仅凭图片达到测绘精度。
+
+密钥只供电脑服务端读取，不发到浏览器、不写入工程或日志，`.env.local` 不参与 Git 存档。户型图会发送到 DeepSeek，使用你的 API 账户额度。识别使用低强度思考、64,000 token 总输出预算及紧凑 JSON，避免默认高强度思考耗尽较小预算；实际用量按模型返回计费。支持取消、断开后中止、排队及 600 秒超时；缺密钥、余额不足、限流、返回数据不完整均会提示，失败不会覆盖当前工程，也不会自动切换模型重试。识别的尺寸和墙体仍须核对。离线回归：`npm run smoke:ai`、`npm run smoke:ai-flow`。
+
 ## A five-minute first project
 
 ### Phone / 手机桌面应用（同一 Wi-Fi）
 
 Run `npm run mobile:setup -- <Wi-Fi IPv4>`, then `npm run dev:mobile` for HTTPS access from Android Chrome or iPhone Safari. Follow [the mobile setup guide](docs/mobile.md) for mkcert, phone certificate trust, private-network firewall rules, access codes, and adding the app to the home screen. The computer must remain running; designs are stored separately on each device. 手机首次配置与安装步骤见该指南。
 
-1. Choose **Home** and start with Studio, 1BR, or 2BR — or import a floor-plan image when running locally with Codex.
+1. Choose **Home** and start with Studio, 1BR, or 2BR — or import a floor-plan image locally using Codex or DeepSeek.
 2. For templates, open **Room** to change type, dimensions or partition height. For imported architectural plans, use the structure panel to inspect levels, calibrate scale and edit walls/openings.
 3. Press **Shuffle** until the seeded furnishing feels close, then drag and edit individual pieces.
 4. Use the top toolbar to switch view, projection, pan mode, cutaway walls, windows, floor slab, and furniture visibility.

@@ -231,6 +231,34 @@ try {
   await page.setViewport({ width: 390, height: 500 })
   await page.evaluate(() => window.__store.getState().setPlanTab('home'))
   const recognitionBefore = await page.evaluate(() => window.__store.getState().exportProject())
+  assert.equal(await page.$eval('[aria-label="户型识别模型"]', input => input.value), 'codex')
+  await page.select('[aria-label="户型识别模型"]', 'deepseek')
+  const clarification = '未标注的外凸空间是可走入阳台；无门扇通道保持开口。'
+  await page.type('[aria-label="补充识别说明"]', clarification)
+  const recognitionImage = await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 1200; c.height = 900
+    const ctx = c.getContext('2d')
+    for (const [x, y, color] of [[0, 0, '#ff0000'], [600, 0, '#00ff00'], [0, 450, '#0000ff'], [600, 450, '#ffff00']]) {
+      ctx.fillStyle = color; ctx.fillRect(x, y, 600, 450)
+    }
+    return c.toDataURL('image/png')
+  })
+  const crops = await page.evaluate(async source => {
+    const { planDetailImages } = await import('/src/lib/ai.ts')
+    const details = await planDetailImages(source), pixels = []
+    for (const detail of details) {
+      const bmp = await createImageBitmap(await (await fetch(detail.image)).blob())
+      const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height
+      const ctx = c.getContext('2d'); ctx.drawImage(bmp, 0, 0); bmp.close()
+      const x = detail.rect[0] === 0 ? 10 : c.width - 10, y = detail.rect[1] === 0 ? 10 : c.height - 10
+      pixels.push([...ctx.getImageData(x, y, 1, 1).data].slice(0, 3))
+    }
+    return { rects: details.map(d => d.rect), pixels }
+  }, recognitionImage)
+  assert.deepEqual(crops.rects, [[0, 0, 744, 558], [456, 0, 744, 558], [0, 342, 744, 558], [456, 342, 744, 558]])
+  for (const [i, expected] of [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]].entries()) {
+    assert.ok(crops.pixels[i].every((value, channel) => Math.abs(value - expected[channel]) < 5), 'crop pixels map back to full-image coordinates')
+  }
   busy = true
   const uploadPlan = () => page.evaluate(async fixture => {
     const file = new File([await (await fetch(fixture)).blob()], 'mock-plan.png', { type: 'image/png' })
@@ -239,7 +267,7 @@ try {
     transfer.items.add(file)
     input.files = transfer.files
     input.dispatchEvent(new Event('change', { bubbles: true }))
-  }, fixture)
+  }, recognitionImage)
   const dialog = 'dialog.plan-dialog[data-modal][open]'
   const review = `${dialog}[aria-label="户型解析核对 Plan review"]`
   const waitRecognitions = async count => {
@@ -271,6 +299,9 @@ try {
   await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent.includes('Recognizing…'))
   assert.deepEqual(cancellationPaths, ['/api/ai/render/cancel'])
   await waitRecognitions(1)
+  assert.equal(JSON.parse(recognitionRequests[0].postData()).provider, 'deepseek')
+  assert.deepEqual(JSON.parse(recognitionRequests[0].postData()).details.map(crop => crop.rect), crops.rects)
+  assert.equal(JSON.parse(recognitionRequests[0].postData()).notes, clarification)
   await unchanged('recognition after a queue remains a pending operation')
   await clickText('放弃识别 Cancel', `${dialog} button`)
   await waitNoDialog()
@@ -298,16 +329,37 @@ try {
   assert.equal(await page.$(dialog), null, 'Escape also invalidates an in-flight recognition')
   await unchanged('Escape while recognizing preserves the current scene')
 
+  await page.select('[aria-label="户型识别模型"]', 'codex')
   await uploadPlan()
   await waitRecognitions(4)
+  assert.equal(JSON.parse(recognitionRequests[3].postData()).provider, 'codex')
   await respond(recognitionRequests[3], { ok: true, plan: planFixture, durationMs: 1 })
   await page.waitForSelector(review)
   await clickText('导入 Import', `${review} button`)
   await waitNoDialog()
   await page.waitForFunction(() => !!window.__store.getState().home.architecture)
   assert.notEqual(await page.evaluate(() => window.__store.getState().exportProject()), recognitionBefore, 'only explicit Import applies the reviewed plan')
+  // DeepSeek follows the same draft-editing path and generates models without a second AI request.
+  await page.setViewport({ width: 1600, height: 1000 })
+  await page.evaluate(() => window.__store.getState().setPlanTab('home'))
+  await page.select('[aria-label="户型识别模型"]', 'deepseek')
+  const beforeDeepseek = await page.evaluate(() => window.__store.getState().exportProject())
+  await uploadPlan(); await waitRecognitions(5)
+  assert.equal(JSON.parse(recognitionRequests[4].postData()).provider, 'deepseek')
+  await respond(recognitionRequests[4], { ok: true, plan: planFixture, durationMs: 1, engine: 'deepseek' })
+  await page.waitForSelector(review)
+  await clickText('编辑家具 Edit furniture', `${review} button`)
+  await page.waitForSelector('.plan-furniture-editor')
+  const draftIds = await page.$$eval('.plan-furniture-editor svg[data-plan-trace] [data-furniture-id]', nodes => nodes.map(n => n.dataset.furnitureId))
+  assert.ok(draftIds.length > 0)
+  assert.equal(await page.evaluate(() => window.__store.getState().exportProject()), beforeDeepseek)
+  await page.screenshot({ path: join(output, 'deepseek-edit.png') })
+  await clickText('生成 3D', `${review} button`); await waitNoDialog()
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().furniture.map(f => f.id)), draftIds)
+  assert.equal(recognitionRequests.length, 5, 'generate 3D does not request recognition again')
+  assert.equal(requests.length, 5, 'generate 3D does not call AI render')
   assert.deepEqual(errors, [], 'browser console/network must remain clean')
-  console.log('AI flow: render lifecycle/history/recovery; modal recognition queue/kill/cancel/Escape/late replies and automatic review/import passed')
+  console.log('AI flow: render lifecycle/history/recovery; Codex/DeepSeek selection, queue/kill/cancel/Escape/late replies, review/import and furniture draft → 3D passed')
 } finally {
   await browser.close()
 }

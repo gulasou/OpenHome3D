@@ -40,7 +40,7 @@
     "companion:test": "node --test plugins/openhome3d-companion/tests/*.test.mjs",
     "smoke:editor": "node scripts/test-editor-state.mjs && tsx scripts/test-model-search.ts && tsx scripts/test-plan-symbols.tsx && tsx scripts/test-camera-fit.ts && node scripts/test-runtime.mjs && node scripts/test-editing-invariants.mjs && node scripts/test-furniture-alignment.mjs",
     "smoke:interactions": "node scripts/test-interactions.mjs && node scripts/test-furniture-alignment-ui.mjs && node scripts/test-idle-rendering.mjs",
-    "smoke:ai": "node --test scripts/test-ai-api.mjs",
+    "smoke:ai": "node --test scripts/test-ai-api.mjs scripts/test-plan-opening-evidence.mjs",
     "check": "npm run build && npm run smoke && npm run smoke:editor && npm run smoke:ai && npm run smoke:architecture && npm run smoke:finishes",
     "smoke:ai-flow": "node scripts/test-ai-flow.mjs",
     "smoke:project": "node scripts/test-project-package.mjs",

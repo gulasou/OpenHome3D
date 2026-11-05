@@ -1,1 +1,1 @@
-export declare function aiApi(): { name: string; configureServer: (server: unknown) => void }
+export declare function aiApi(options?: { deepseekApiKey?: string; deepseekModel?: string }): { name: string; configureServer: (server: unknown) => void }
