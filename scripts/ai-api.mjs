@@ -1,14 +1,14 @@
 import { PLAN_SCHEMA, UNDERSTAND_PROMPT } from './plan-schema.mjs'
 /**
  * Local AI API (dev-server middleware). Recognition uses Codex or the
- * DeepSeek vision API; render uses the local Codex CLI. DeepSeek credentials
+ * DeepSeek vision API; render uses Codex or the Wan image API. API credentials
  * stay server-side; Codex manages its own authentication (`codex login`).
  *
  *   GET  /api/ai/status  → { ok, codex: { available, reason? }, busy, busySince, busyKind, model }
  *   POST /api/ai/understand  { image: dataURL, provider?: 'codex'|'deepseek' }
  *                      → { ok, plan, durationMs, engine: 'codex'|'deepseek' }
  *                      → { ok: false, code: 'auth'|'busy'|'cancelled'|'error', error, startedAt? }
- *   POST /api/ai/render  { prompt, image: dataURL, images?: dataURL[], aspect: '1:1'|'3:2'|'2:3' }
+ *   POST /api/ai/render  { prompt, image: dataURL, images?: dataURL[], aspect: '1:1'|'3:2'|'2:3', provider?: 'codex'|'wan' }
  *                      → { ok, image: dataURL, durationMs, model, aspect }
  *                      → { ok: false, code: 'auth'|'busy'|'cancelled'|'error', error, startedAt? }
  *   POST /api/ai/understand/cancel · /api/ai/render/cancel
@@ -33,13 +33,15 @@ import { PLAN_SCHEMA, UNDERSTAND_PROMPT } from './plan-schema.mjs'
  *   workspace-write (read-only sandboxes don't register image_gen at all).
  */
 import { spawn } from 'node:child_process'
-import { createReadStream, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { CODEX_MODEL, CODEX_REASONING_EFFORT, PLAN_REASONING_EFFORT, MODEL_LABEL, MIN_CODEX_VERSION, supportsCodexModel } from './ai-config.mjs'
 import { codexCommand } from './codex-command.mjs'
 import { recognizeDeepSeek } from './deepseek.mjs'
+import { renderWan, downloadWanResult, WAN_MODEL } from './wan.mjs'
 
 const CODEX_HOME = process.env.CODEX_HOME || join(homedir(), '.codex')
 
@@ -541,12 +543,15 @@ function renderPrompt(aspectWord, prompt, refCount) {
   )
 }
 
-async function handleRender(req, res) {
+async function handleRender(req, res, wan) {
   const parsed = await readImageBody(req, res)
   if (!parsed) return
   const prompt = typeof parsed.body.prompt === 'string' ? parsed.body.prompt.trim() : ''
   if (!prompt) return send(res, { ok: false, code: 'error', error: 'prompt is required' }, 400)
   const aspect = Object.hasOwn(ASPECT_WORDS, parsed.body.aspect) ? parsed.body.aspect : '3:2'
+  const provider = parsed.body.provider ?? 'codex'
+  if (!['codex', 'wan'].includes(provider)) return send(res, { ok: false, code: 'error', error: '不支持的渲染模型' }, 400)
+  if (provider === 'wan') return handleWanRender(res, parsed.images.map(img => img.url), prompt, aspect, wan)
   const current = await preflight('render', res)
   if (!current) return
   const started = current.startedAt
@@ -661,11 +666,66 @@ async function handleRender(req, res) {
   }
 }
 
-async function handleStatus(res, deepseek) {
+async function handleWanRecovery(req, res, wan) {
+  let recoveryId, cached
+  try {
+    recoveryId = JSON.parse(await readBody(req))?.recoveryId
+    if (typeof recoveryId !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(recoveryId)) throw new Error('invalid id')
+    const file = join(wan.resultsDir, `${recoveryId}.json`)
+    if (statSync(file).size > 1024 * 1024) throw new Error('invalid cache')
+    cached = JSON.parse(readFileSync(file, 'utf8'))
+    if (cached.model !== WAN_MODEL || !cached.result || typeof cached.result !== 'object' || Array.isArray(cached.result) || !Object.hasOwn(ASPECT_WORDS, cached.aspect)) throw new Error('invalid result')
+  } catch { return send(res, { ok: false, code: 'error', error: '未找到本次百炼结果记录；没有重新生成图片' }, 400) }
+  return handleWanRender(res, [], '', cached.aspect, wan, { id: recoveryId, result: cached.result })
+}
+
+async function handleWanRender(res, images, prompt, aspect, wan, recovery) {
+  if (codexCurrent) return busyResponse(res)
+  if (!wan.apiKey) return send(res, { ok: false, code: 'auth', error: '请在 .env.local 中填写北京地域的 DASHSCOPE_API_KEY，然后重启 npm run dev' })
+  if (res.destroyed) return
+  const controller = new AbortController()
+  let cancelled = false, timedOut = false
+  const current = { kind: 'render', startedAt: Date.now(), kill: () => { cancelled = true; controller.abort() } }
+  codexCurrent = current
+  const disconnected = () => { if (!res.writableEnded) current.kill() }
+  res.on('close', disconnected)
+  const timer = setTimeout(() => { timedOut = true; controller.abort() }, RENDER_TIMEOUT_MS)
+  const recoveryId = recovery?.id ?? randomUUID()
+  let saved = !!recovery
+  const saveResult = (result) => {
+    try {
+      const json = JSON.stringify({ model: WAN_MODEL, aspect, savedAt: Date.now(), result },
+        (_key, value) => typeof value === 'string' ? value.replaceAll(wan.apiKey, '[redacted]') : value)
+      if (json.length > 1024 * 1024) return
+      mkdirSync(wan.resultsDir, { recursive: true })
+      writeFileSync(join(wan.resultsDir, `${recoveryId}.json`), json)
+      saved = true
+    } catch { /* A cache failure must not discard an otherwise downloadable image. */ }
+  }
+  try {
+    const image = recovery
+      ? await downloadWanResult(recovery.result, wan.apiKey, controller.signal, saveResult)
+      : await renderWan(images, prompt, wan.apiKey, controller.signal, saveResult)
+    if (!cancelled && !timedOut) return send(res, { ok: true, image, durationMs: Date.now() - current.startedAt, model: WAN_MODEL, aspect })
+  } catch (error) {
+    if (!cancelled && !timedOut) return send(res, { ok: false, code: error.code ?? 'error', error: error.message,
+      ...(saved ? { recoveryId } : {}) })
+  } finally {
+    clearTimeout(timer); res.off('close', disconnected)
+    if (codexCurrent === current) codexCurrent = null
+  }
+  send(res, { ok: false, code: cancelled ? 'cancelled' : 'error', ...(saved ? { recoveryId } : {}), error: cancelled
+    ? '已停止等待百炼结果；云端任务可能继续生成并计费'
+    : saved ? '百炼等待超时（600 秒），可重新获取本次结果；请勿重复生成'
+      : '百炼等待超时（600 秒），尚未取得任务记录；云端可能仍在处理，请勿重复生成' })
+}
+
+async function handleStatus(res, deepseek, wan) {
   send(res, {
     ok: true,
     codex: await codexAvailability(),
     deepseek: { available: !!deepseek.apiKey, model: deepseek.model },
+    wan: { available: !!wan.apiKey, model: WAN_MODEL },
     busy: !!codexCurrent,
     busySince: codexCurrent?.startedAt ?? null,
     busyKind: codexCurrent?.kind ?? null,
@@ -675,17 +735,20 @@ async function handleStatus(res, deepseek) {
 }
 
 /** Vite plugin: mounts the API on the dev server. */
-export function aiApi({ deepseekApiKey = process.env.DEEPSEEK_API_KEY, deepseekModel = process.env.DEEPSEEK_MODEL } = {}) {
+export function aiApi({ deepseekApiKey = process.env.DEEPSEEK_API_KEY, deepseekModel = process.env.DEEPSEEK_MODEL,
+  wanApiKey = process.env.DASHSCOPE_API_KEY, wanResultsDir = join(process.cwd(), '.local', 'wan-results') } = {}) {
   const deepseek = { apiKey: deepseekApiKey?.trim(), model: deepseekModel?.trim() || 'deepseek-flash' }
+  const wan = { apiKey: wanApiKey?.trim(), resultsDir: wanResultsDir }
   return {
     name: 'home3d-ai-api',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = (req.url || '').split('?')[0]
         let task
-        if (url === '/api/ai/status' && req.method === 'GET') task = handleStatus(res, deepseek)
+        if (url === '/api/ai/status' && req.method === 'GET') task = handleStatus(res, deepseek, wan)
         else if (url === '/api/ai/understand' && req.method === 'POST') task = handleUnderstand(req, res, deepseek)
-        else if (url === '/api/ai/render' && req.method === 'POST') task = handleRender(req, res)
+        else if (url === '/api/ai/render' && req.method === 'POST') task = handleRender(req, res, wan)
+        else if (url === '/api/ai/render/recover' && req.method === 'POST') task = handleWanRecovery(req, res, wan)
         else if (url === '/api/ai/understand/cancel' && req.method === 'POST') {
           return void handleCancel('understand', res)
         } else if (url === '/api/ai/render/cancel' && req.method === 'POST') {

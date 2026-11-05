@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -17,6 +17,7 @@ process.env.HOME3D_CODEX_BIN = mockBin
 process.env.CODEX_HOME = testHome
 process.env.HOME3D_AI_MOCK = root
 process.env.DEEPSEEK_API_KEY = ''
+process.env.DASHSCOPE_API_KEY = ''
 
 const { aiApi } = await import('./ai-api.mjs')
 let middleware
@@ -331,7 +332,172 @@ try {
     checks++
   } finally { globalThis.fetch = nativeFetch; globalThis.setTimeout = nativeTimer }
 
-  console.log(`AI API: ${checks} offline checks passed (no real codex calls).`)
+  const wanInput = { ...input, provider: 'wan', images: ['data:image/jpeg;base64,YQ=='] }
+  const { wanImageUrl } = await import('./wan.mjs')
+  for (const address of [
+    'https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/image.png',
+    'https://other-result-bucket.oss-cn-beijing.aliyuncs.com/image.png',
+    'https://result-internal-bucket.oss-cn-beijing.aliyuncs.com/image.png',
+    'https://result-bucket.cn-beijing.oss.aliyuncs.com/image.png',
+    'https://result-bucket.oss-accelerate.aliyuncs.com/image.png',
+    'http://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/image.png?Signature=a%2Fb%2Bc%3D&Expires=123',
+  ]) {
+    const normalized = wanImageUrl(address)
+    assert.ok(normalized.startsWith('https://'))
+    assert.equal(new URL(normalized).search, new URL(address).search, 'signed query must remain intact')
+    checks++
+  }
+  for (const address of ['https://127.0.0.1/private', 'http://localhost/image.png',
+    'https://result-bucket.oss-cn-beijing-internal.aliyuncs.com/image.png',
+    'https://result-bucket.oss-internal.aliyuncs.com/image.png',
+    'https://result-bucket.oss-cn-beijing.aliyuncs.com.evil.example/image.png',
+    'https://user:password@result-bucket.oss-cn-beijing.aliyuncs.com/image.png',
+    'https://result-bucket.oss-cn-beijing.aliyuncs.com:8443/image.png',
+    'file:///tmp/image.png', 'data:image/png;base64,YQ==']) {
+    assert.throws(() => wanImageUrl(address), /图片/); checks++
+  }
+  assert.equal((await request('render', wanInput)).code, 'auth'); checks++
+  const wanResultsDir = join(root, 'wan-results')
+  aiApi({ wanApiKey: key, wanResultsDir }).configureServer({ middlewares: { use(handler) { middleware = handler } } })
+  const endpoint = 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
+  const imageUrl = 'https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/offline.png?test=1'
+  const png = Buffer.alloc(32); Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(png)
+  png.writeUInt32BE(1024, 16); png.writeUInt32BE(1024, 20)
+  let wanMode = 'success', generations = 0, downloads = 0, queries = 0
+  const wanTask = '88888888-8888-8888-8888-888888888888'
+  globalThis.fetch = async (url, options) => {
+    if (url === endpoint) {
+      generations++
+      assert.equal(options.headers.Authorization, `Bearer ${key}`)
+      const body = JSON.parse(options.body)
+      assert.equal(body.model, 'wan2.7-image-pro')
+      assert.deepEqual(body.parameters, { size: '2K', n: 1, watermark: false })
+      const content = body.input.messages[0].content
+      assert.equal(content[0].image, wanInput.images[0]); assert.equal(content[1].image, image)
+      assert.match(content[2].text, /Edit the LAST image/)
+      if (wanMode === 'hang') return new Promise((resolve, reject) => {
+        if (options.signal.aborted) reject(options.signal.reason)
+        else options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true })
+      })
+      if (wanMode === 'network') throw new Error(key)
+      if (typeof wanMode === 'number') return new Response(JSON.stringify({ message: key }), { status: wanMode })
+      if (wanMode === 'invalid-json') return new Response('not JSON')
+      if (wanMode === 'null-json') return new Response('null')
+      if (wanMode === 'business-error') return new Response(JSON.stringify({ code: 'Failed', message: key }))
+      if (wanMode.startsWith?.('async-')) return new Response(JSON.stringify({ output: { task_id: wanTask, task_status: 'PENDING' } }))
+      const outputUrl = wanMode === 'unsafe-url' ? 'https://127.0.0.1/private'
+        : wanMode === 'http-result' ? imageUrl.replace('https:', 'http:') : imageUrl
+      if (wanMode === 'legacy-result') return new Response(JSON.stringify({ output: { results: [{ url: outputUrl }] } }))
+      if (wanMode === 'second-choice') return new Response(JSON.stringify({ output: { choices: [
+        { message: { content: [{ text: 'done' }] } }, { message: { content: [{ image: outputUrl }] } },
+      ] } }))
+      return new Response(JSON.stringify({ output: { choices: [{ message: { content: wanMode === 'no-image' ? [] : [{ type: 'image', image: outputUrl }] } }] } }))
+    }
+    if (url === `https://dashscope.aliyuncs.com/api/v1/tasks/${wanTask}`) {
+      queries++
+      assert.equal(options.method, 'GET'); assert.equal(options.headers.Authorization, `Bearer ${key}`)
+      if (wanMode === 'async-hang') return new Promise((resolve, reject) => {
+        if (options.signal.aborted) reject(options.signal.reason)
+        else options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true })
+      })
+      if (wanMode === 'async-failed') return new Response(JSON.stringify({ output: { task_id: wanTask, task_status: 'FAILED', message: key } }))
+      if (wanMode === 'async-invalid') return new Response(JSON.stringify({ output: {} }))
+      return new Response(JSON.stringify({ output: { task_id: wanTask, task_status: 'SUCCEEDED', choices: [
+        { message: { content: [{ text: 'rendered' }] } }, { message: { content: [{ image: imageUrl }] } },
+      ] } }))
+    }
+    if (url === imageUrl) {
+      downloads++
+      assert.equal(options.headers, undefined, 'signed image downloads must never receive the API key')
+      assert.equal(options.redirect, 'error')
+      if (wanMode === 'download-fail') return new Response('failed', { status: 503 })
+      if (wanMode === 'large-result') return new Response('x', { headers: { 'content-length': String(33 * 1024 * 1024) } })
+      if (wanMode === 'invalid-png') return new Response('not an image')
+      return new Response(png)
+    }
+    return nativeFetch(url, options)
+  }
+  try {
+    configure({ loginExit: 1 })
+    const status = await fetch(`${base}/status`).then(r => r.json())
+    assert.equal(status.wan.available, true); assert.equal(status.wan.model, 'wan2.7-image-pro')
+    assert.ok(!JSON.stringify(status).includes(key)); checks++
+    const rendered = await request('render', wanInput)
+    assert.equal(rendered.ok, true); assert.equal(rendered.model, 'wan2.7-image-pro')
+    assert.equal(rendered.image, `data:image/png;base64,${png.toString('base64')}`)
+    assert.equal(rendered.aspect, '3:2'); assert.equal(downloads, 1)
+    assert.equal(events().filter(e => e.type === 'exec').length, 0, 'Wan does not require Codex'); checks++
+    wanMode = 'http-result'
+    assert.equal((await request('render', wanInput)).ok, true, 'plain HTTP OSS result is downloaded securely over HTTPS')
+    assert.equal(downloads, 2); checks++
+    wanMode = 'async-success'
+    const beforeAsync = generations
+    assert.equal((await request('render', wanInput)).ok, true)
+    assert.equal(generations, beforeAsync + 1); assert.equal(queries, 1); checks++
+    for (wanMode of ['legacy-result', 'second-choice']) {
+      assert.equal((await request('render', wanInput)).ok, true); checks++
+    }
+    for (wanMode of ['async-failed', 'async-invalid']) {
+      const failed = await request('render', wanInput)
+      assert.equal(failed.ok, false); assert.ok(!failed.error.includes(key)); checks++
+    }
+    wanMode = 'download-fail'
+    const failedDownload = await request('render', wanInput)
+    assert.ok(failedDownload.recoveryId)
+    const cached = readFileSync(join(wanResultsDir, `${failedDownload.recoveryId}.json`), 'utf8')
+    assert.equal(JSON.parse(cached).result.output.choices[0].message.content[0].image, imageUrl)
+    assert.ok(!cached.includes(key))
+    const beforeRecovery = generations
+    // Simulate a restarted middleware: recovery is from disk, not an in-memory response.
+    aiApi({ wanApiKey: key, wanResultsDir }).configureServer({ middlewares: { use(handler) { middleware = handler } } })
+    wanMode = 'success'
+    const recovered = await request('render/recover', { recoveryId: failedDownload.recoveryId })
+    assert.equal(recovered.ok, true); assert.equal(recovered.aspect, wanInput.aspect)
+    assert.equal(generations, beforeRecovery, 'recovery must never send another generation POST'); checks++
+    for (const recoveryId of ['../secrets', '', '99999999-9999-9999-9999-999999999999']) {
+      assert.equal((await request('render/recover', { recoveryId })).status, 400)
+      assert.equal(generations, beforeRecovery); checks++
+    }
+    wanMode = 'async-hang'
+    const beforeQuery = queries, taskPending = request('render', wanInput)
+    await waitFor(() => queries > beforeQuery, 'Wan task polling')
+    assert.equal((await request('render/cancel', {})).cancelled, true)
+    const interrupted = await taskPending
+    assert.equal(interrupted.code, 'cancelled'); assert.ok(interrupted.recoveryId)
+    wanMode = 'async-success'
+    const beforeResume = generations
+    assert.equal((await request('render/recover', { recoveryId: interrupted.recoveryId })).ok, true)
+    assert.equal(generations, beforeResume, 'unfinished task recovery only queries the original task'); checks++
+    for (const patch of [{ provider: 'unknown' }, { prompt: 'x'.repeat(5001) }, { images: Array(9).fill(image) }]) {
+      const before = generations
+      assert.equal((await request('render', { ...wanInput, ...patch })).ok, false)
+      assert.equal(generations, before); checks++
+    }
+    for (wanMode of [400, 401, 402, 403, 429, 500, 'network', 'invalid-json', 'null-json', 'business-error', 'unsafe-url', 'no-image', 'download-fail', 'large-result', 'invalid-png']) {
+      const before = generations
+      const failed = await request('render', wanInput)
+      assert.equal(failed.ok, false, String(wanMode)); assert.ok(!failed.error.includes(key))
+      assert.equal(generations, before + 1, 'failures must not silently charge for another generation'); checks++
+    }
+    wanMode = 'hang'
+    const before = generations, pending = request('render', wanInput)
+    await waitFor(() => generations > before, 'Wan request')
+    assert.equal((await request('understand')).code, 'busy')
+    assert.equal((await request('render', wanInput)).code, 'busy')
+    assert.equal((await request('render/cancel', {})).cancelled, true)
+    assert.equal((await pending).code, 'cancelled'); checks++
+    globalThis.setTimeout = (callback, ms, ...args) => nativeTimer(callback, ms === 600_000 ? 10 : ms, ...args)
+    assert.match((await request('render', wanInput)).error, /超时/); checks++
+    globalThis.setTimeout = nativeTimer
+    const abort = new AbortController(), beforeAbort = generations
+    const disconnect = fetch(`${base}/render`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wanInput), signal: abort.signal }).catch(() => null)
+    await waitFor(() => generations > beforeAbort, 'Wan disconnect request'); abort.abort(); await disconnect
+    await assertClean(); checks++
+    wanMode = 'success'
+    assert.equal((await request('render', wanInput)).ok, true, 'Wan slot recovers after all errors'); checks++
+    for (const file of readdirSync(wanResultsDir)) assert.ok(!readFileSync(join(wanResultsDir, file), 'utf8').includes(key), 'cached JSON must redact credentials even when echoed by upstream')
+  } finally { globalThis.fetch = nativeFetch; globalThis.setTimeout = nativeTimer }
+  console.log(`AI API: ${checks} offline checks passed (no real AI calls).`)
 } finally {
   server.closeAllConnections()
   await new Promise((resolve) => server.close(resolve))

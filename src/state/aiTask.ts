@@ -3,6 +3,7 @@ import { aiRender, historyAdd, type RenderMeta, type RenderRecord } from '../lib
 import { useUI } from '../ui/uiStore'
 
 interface RenderForm {
+  provider: 'codex' | 'wan'
   prompt: string | null
   format: string
   framing: 'fit' | 'editor'
@@ -10,6 +11,7 @@ interface RenderForm {
 }
 
 export interface RenderInput {
+  provider?: 'codex' | 'wan'
   image: string
   prompt: string
   images: string[]
@@ -22,46 +24,59 @@ interface AiTaskState {
   phase: 'idle' | 'preparing' | 'running' | 'saving' | 'done' | 'error'
   error: string | null
   result: { meta: RenderMeta; record: RenderRecord } | null
+  recoverable: { id: string; input: RenderInput } | null
   historyRevision: number
   form: RenderForm
   updateForm: (patch: Partial<RenderForm>) => void
   setResult: (result: AiTaskState['result']) => void
-  start: (prepare: () => Promise<RenderInput>) => Promise<void>
+  start: (prepare: () => Promise<RenderInput>, recoveryId?: string) => Promise<void>
+  retryDownload: () => Promise<void>
   cancel: () => void
 }
 
 // The owner lives outside React so closing the panel neither drops a task nor
 // lets a stale completion replace the result of a later task.
 let owner: AbortController | null = null
+let ownerProvider: 'codex' | 'wan' = 'codex'
 
 export const useAiTask = create<AiTaskState>()((set, get) => ({
   phase: 'idle',
   error: null,
   result: null,
+  recoverable: null,
   historyRevision: 0,
-  form: { prompt: null, format: 'match view', framing: 'fit', presets: {} },
+  form: { provider: 'codex', prompt: null, format: 'match view', framing: 'fit', presets: {} },
   updateForm: (patch) => set((s) => ({ form: { ...s.form, ...patch } })),
   setResult: (result) => set({ result }),
-  start: async (prepare) => {
+  retryDownload: async () => {
+    const pending = get().recoverable
+    if (!pending || owner) return
+    get().updateForm({ provider: 'wan' })
+    await get().start(async () => pending.input, pending.id)
+  },
+  start: async (prepare, recoveryId) => {
     if (owner) return
     const ctrl = new AbortController()
     owner = ctrl
+    ownerProvider = get().form.provider
     const current = () => owner === ctrl && !ctrl.signal.aborted
     set({ phase: 'preparing', error: null })
     try {
       const input = await prepare()
       if (!current()) return
-      set({ phase: 'running' })
-      const response = await aiRender({ ...input, signal: ctrl.signal })
+      ownerProvider = input.provider ?? 'codex'
+      set({ phase: 'running', recoverable: recoveryId ? { id: recoveryId, input } : null })
+      const response = await aiRender({ ...input, recoveryId, signal: ctrl.signal })
       if (!current()) return
       if (!response.ok) {
+        if (response.recoveryId) set({ recoverable: { id: response.recoveryId, input } })
         if (response.code === 'cancelled') {
           set({ phase: 'idle' })
           useUI.getState().pushToast('渲染已取消 Render cancelled')
           return
         }
         throw new Error(response.code === 'busy'
-          ? '另一个 codex 任务进行中，请稍候 Another codex task is running'
+          ? '另一个 AI 任务进行中，请稍候 Another AI task is running'
           : response.error)
       }
       const meta: RenderMeta = {
@@ -81,7 +96,7 @@ export const useAiTask = create<AiTaskState>()((set, get) => ({
         referenceImages: input.images,
       }
       // Keep the finished image available even when the browser storage is full.
-      set({ result: { meta, record }, phase: 'saving' })
+      set({ result: { meta, record }, phase: 'saving', recoverable: null })
       try {
         await historyAdd(meta, record)
         set((s) => ({ historyRevision: s.historyRevision + 1 }))
@@ -101,9 +116,10 @@ export const useAiTask = create<AiTaskState>()((set, get) => ({
   },
   cancel: () => {
     if (!owner || (get().phase !== 'preparing' && get().phase !== 'running')) return
-    owner.abort() // the server kills this request's subprocess on disconnect
+    const cloudRunning = get().phase === 'running' && ownerProvider === 'wan'
+    owner.abort()
     owner = null
     set({ phase: 'idle', error: null })
-    useUI.getState().pushToast('已取消 Cancelled')
+    useUI.getState().pushToast(cloudRunning ? '已停止等待；百炼云端可能继续生成并计费' : '已取消 Cancelled')
   },
 }))

@@ -11,7 +11,8 @@ export default defineConfig(({ command, mode }) => {
   const mobile = command === 'serve' && mode === 'mobile' ? mobileConfig(process.cwd(), port) : null
   return {
     cacheDir: mobile ? 'node_modules/.vite-mobile' : undefined,
-    plugins: [react(), ...(mobile ? [mobile.plugin] : []), aiApi({ deepseekApiKey: env.DEEPSEEK_API_KEY, deepseekModel: env.DEEPSEEK_MODEL })],
-    server: { host: '127.0.0.1', port, strictPort: true, ...mobile?.server },
+    plugins: [react(), ...(mobile ? [mobile.plugin] : []), aiApi({ deepseekApiKey: env.DEEPSEEK_API_KEY, deepseekModel: env.DEEPSEEK_MODEL, wanApiKey: env.DASHSCOPE_API_KEY })],
+    server: { host: '127.0.0.1', port, strictPort: true, ...mobile?.server,
+      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.local/wan-results/**'] } },
   }
 })

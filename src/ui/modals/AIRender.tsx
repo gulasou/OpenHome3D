@@ -13,6 +13,7 @@ import {
   historyList,
   historyRemove,
   nearestAspect,
+  prepareWanImage,
   type RenderMeta,
 } from '../../lib/ai'
 import { PRESET_GROUPS, PRESERVE_TEXTURE_PROMPT, presetFragments, presetLabel } from '../../lib/aiPresets'
@@ -126,9 +127,9 @@ export default function AIRender() {
   const furniture = useStore((s) => s.furniture)
 
   const [shot, setShot] = useState<string | null>(null)
-  const { form, phase, error, result, historyRevision, updateForm, setResult, start, cancel } = useAiTask()
+  const { form, phase, error, result, recoverable, historyRevision, updateForm, setResult, start, retryDownload, cancel } = useAiTask()
   const prompt = form.prompt ?? DEFAULT_PROMPT
-  const { format, framing, presets } = form
+  const { format, framing, presets, provider } = form
   const rendering = phase === 'preparing' || phase === 'running' || phase === 'saving'
   const compareShot = result?.record.source
   const status = useAiStatus()
@@ -137,8 +138,8 @@ export default function AIRender() {
   const [lightbox, setLightbox] = useState(false)
   const [zoom, setZoom] = useState<'fit' | 'full'>('fit')
 
-  const model = status?.model ?? 'GPT-6 Astra · image_gen'
-  const canRender = !!shot && !rendering && !!status?.codex?.available && !status?.busy
+  const model = provider === 'wan' ? 'wan2.7-image-pro' : status?.model ?? 'GPT-6 Astra · image_gen'
+  const canRender = !!shot && !rendering && !!(provider === 'wan' ? status?.wan?.available : status?.codex?.available) && !status?.busy
 
   // capture the current 3D view once when the modal opens
   // (drop any selection first so the blue highlight doesn't end up in the shot)
@@ -187,9 +188,10 @@ export default function AIRender() {
       const references = await collectReferencePhotos(snapshot.furniture)
       const fragments = presetFragments(presets)
       return {
-        image: cropped,
+        provider,
+        image: provider === 'wan' ? await prepareWanImage(cropped) : cropped,
         prompt: fragments.length ? `${prompt.trim()}\n\n${fragments.join('\n')}` : prompt,
-        images: references.images,
+        images: provider === 'wan' ? await Promise.all(references.images.map(prepareWanImage)) : references.images,
         aspect,
         seed: snapshot.seed,
         presets: PRESET_GROUPS.map((g) => presetLabel(g.id, presets[g.id]))
@@ -289,7 +291,7 @@ export default function AIRender() {
                 <div className="shimmer">
                   <div className="shimmer-bar" />
                 </div>
-                <span className="rendering-note">{phase === 'preparing' ? '准备中 Preparing' : phase === 'saving' ? '保存中 Saving' : `渲染中 Rendering with ${model}`}…</span>
+                <span className="rendering-note">{phase === 'preparing' ? '准备中 Preparing' : phase === 'saving' ? '保存中 Saving' : recoverable ? '正在获取本次结果 Retrieving result' : `渲染中 Rendering with ${model}`}…</span>
                 <button type="button" className="rendering-cancel" onClick={cancel} disabled={phase === 'saving'}>
                   取消 Cancel
                 </button>
@@ -338,7 +340,8 @@ export default function AIRender() {
         </div>
 
         <div className="ai-right">
-          {status && !status.codex?.available && (
+          {provider === 'wan' && status && !status.wan?.available && <div className="ai-warn">请在 .env.local 中配置北京地域的 DASHSCOPE_API_KEY，重启服务后使用百炼渲染。</div>}
+          {provider === 'codex' && status && !status.codex?.available && (
             <div className="ai-warn">
               {status.codex?.reason?.includes('not found')
                 ? '未检测到 codex CLI — 请先安装(npm i -g @openai/codex)。codex CLI not found on PATH.'
@@ -348,10 +351,14 @@ export default function AIRender() {
             </div>
           )}
           {!status && <div className="ai-warn">{import.meta.env.PROD
-            ? '本机功能：运行 npm run dev 并执行 codex login 后可用。线上演示不提供 AI 服务。Local only: run the dev server with Codex logged in.'
+            ? '本机功能：运行 npm run dev 并配置识别或渲染模型后可用。线上演示不提供 AI 服务。Local dev server required.'
             : '正在连接本机 AI 服务 Connecting to the local AI service…'}</div>}
-          {rendering && <p className="hint">关闭面板后继续渲染；顶部 AI 按钮可查看或取消。刷新或关闭页面将中止任务。Continue in background; reopen from AI to check or cancel. Reloading ends the task.</p>}
+          {rendering && <p className="hint">关闭面板后继续渲染；顶部 AI 按钮可查看或取消。刷新或关闭页面将{provider === 'wan' ? '停止等待结果' : '中止本机任务'}。</p>}
+          {provider === 'wan' && <p className="hint">截图及参考照片会发送至北京地域百炼，生成 1 张 2K 效果图。取消或关闭页面仅停止等待，云端可能继续生成并计费。</p>}
           {error && <div className="ai-warn error">{error}</div>}
+          {recoverable && <GhostButton disabled={rendering || !!status?.busy || !status?.wan?.available} onClick={() => void retryDownload()}>
+            重新获取本次结果（不生成新图）
+          </GhostButton>}
 
           <div className="form-row">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -370,17 +377,19 @@ export default function AIRender() {
 
           <div className="form-row">
             <span className="lbl">模型 Model</span>
-            <select className="input" disabled>
-              <option>codex · image_gen</option>
+            <select className="input" aria-label="渲染模型" value={provider} disabled={rendering || import.meta.env.PROD}
+              onChange={e => updateForm({ provider: e.target.value as 'codex' | 'wan' })}>
+              <option value="codex">Codex · image_gen</option>
+              <option value="wan">阿里百炼 · wan2.7-image-pro</option>
             </select>
             <span className="caption">
-              本机 codex CLI 出图(ChatGPT 登录态,无需 API key) Runs on the local codex CLI
+              {provider === 'wan' ? '使用北京地域百炼 API；图片编辑最高 2K。' : '本机 codex CLI 出图（ChatGPT 登录态，无需 API key）'}
             </span>
           </div>
 
           <div className="form-row">
             <span className="lbl">比例 Format</span>
-            <select className="input" value={format} onChange={(e) => updateForm({ format: e.target.value })}>
+            <select className="input" aria-label="渲染比例" value={format} onChange={(e) => updateForm({ format: e.target.value })}>
               {FORMATS.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.label}
@@ -441,7 +450,7 @@ export default function AIRender() {
           <div style={{ marginTop: 'auto' }}>
             {!!status?.busy && !rendering && (
               <span className="caption">
-                另一个 codex 任务进行中,结束后即可渲染 A codex task is running — render unlocks when it
+                另一个 AI 任务进行中，结束后即可渲染 An AI task is running — render unlocks when it
                 finishes
               </span>
             )}
@@ -450,7 +459,7 @@ export default function AIRender() {
               disabled={!canRender}
               onClick={() => void onRender()}
             >
-              {rendering ? '渲染中… Rendering…' : '生成效果图 Render image'}
+              {rendering ? phase === 'running' && recoverable ? '正在获取结果…' : '渲染中… Rendering…' : provider === 'wan' && recoverable ? '重新生成新图（另计费）' : '生成效果图 Render image'}
             </PrimaryButton>
           </div>
         </div>

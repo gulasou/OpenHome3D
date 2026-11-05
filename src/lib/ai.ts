@@ -12,6 +12,7 @@ export interface AiStatus {
     reason?: string
   }
   deepseek?: { available: boolean; model: string }
+  wan?: { available: boolean; model: string }
   /** single-flight slot occupied (an AI task is running server-side) */
   busy?: boolean
   /** epoch ms when the running task started */
@@ -35,6 +36,7 @@ export interface AiRenderError {
   ok: false
   code: 'auth' | 'busy' | 'cancelled' | 'error'
   error: string
+  recoveryId?: string
   /** busy only: epoch ms when the running (other) task started */
   startedAt?: number
   kind?: 'understand' | 'render'
@@ -74,17 +76,20 @@ export async function aiRender(opts: {
   image: string
   images?: string[]
   aspect: string
+  provider?: 'codex' | 'wan'
+  recoveryId?: string
   signal?: AbortSignal
 }): Promise<AiRenderResult | AiRenderError> {
   try {
-    const r = await fetch('/api/ai/render', {
+    const r = await fetch(opts.recoveryId ? '/api/ai/render/recover' : '/api/ai/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+      body: JSON.stringify(opts.recoveryId ? { recoveryId: opts.recoveryId } : {
         prompt: opts.prompt,
         image: opts.image,
         images: opts.images ?? [],
         aspect: opts.aspect,
+        provider: opts.provider ?? 'codex',
       }),
       signal: opts.signal ?? null,
     })
@@ -175,6 +180,22 @@ export async function downscaleImageToPng(blob: Blob, maxSide = 1600): Promise<s
   } catch {
     return null
   }
+}
+
+/** Wan requires opaque images with sides in [240, 8000] and aspect ratio in [1:8, 8:1]. */
+export async function prepareWanImage(source: string): Promise<string> {
+  const bitmap = await createImageBitmap(await (await fetch(source)).blob())
+  try {
+    const w = Math.max(bitmap.width, bitmap.height / 8), h = Math.max(bitmap.height, bitmap.width / 8)
+    const scale = Math.min(8000 / Math.max(w, h), Math.max(1, 240 / Math.min(w, h)))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale)
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('无法准备百炼输入图片')
+    context.fillStyle = 'white'; context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(bitmap, (canvas.width - bitmap.width * scale) / 2, (canvas.height - bitmap.height * scale) / 2, bitmap.width * scale, bitmap.height * scale)
+    return canvas.toDataURL('image/jpeg', .95)
+  } finally { bitmap.close() }
 }
 
 export interface PlanDetailImage { image: string; rect: [number, number, number, number] }
