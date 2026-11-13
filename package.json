@@ -1,6 +1,6 @@
 {
   "name": "openhome3d",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Open-source cartoon-style (cel-shaded) multi-room home designer with a Neo-Brutalism UI — procedural seed-based layouts, 337 CC0 furniture models, model upload, and playful editing.",
   "type": "module",
   "license": "MIT",
@@ -24,10 +24,6 @@
   },
   "scripts": {
     "dev": "vite",
-    "dev:mobile": "vite --mode mobile",
-    "mobile:setup": "node scripts/mobile-setup.mjs",
-    "smoke:mobile": "node --test scripts/test-mobile.mjs",
-    "smoke:mobile:ui": "node scripts/test-mobile-ui.mjs",
     "build": "tsc && tsc -p tsconfig.node.json && vite build",
     "build:pages": "tsc && tsc -p tsconfig.node.json && vite build --base=/OpenHome3D/",
     "preview": "vite preview",
@@ -63,7 +59,12 @@
     "smoke:wall-texture": "node scripts/test-wall-texture.mjs",
     "smoke:wall-texture:ui": "node scripts/test-wall-texture-ui.mjs",
     "smoke:finishes": "node scripts/test-room-finishes.mjs && node scripts/test-designs.mjs",
-    "smoke:finishes:ui": "node scripts/test-room-finishes-ui.mjs && node scripts/test-designs-ui.mjs"
+    "smoke:finishes:ui": "node scripts/test-room-finishes-ui.mjs && node scripts/test-designs-ui.mjs",
+    "build:desktop": "tsc && tsc -p tsconfig.node.json && vite build --mode desktop --outDir dist-desktop",
+    "desktop": "npm run build:desktop && electron desktop/main.mjs",
+    "dist:win": "npm run build:desktop && node scripts/prepare-desktop.mjs && electron-builder --config desktop/builder.json --win --x64 --publish never",
+    "smoke:desktop": "node --test scripts/test-desktop.mjs",
+    "smoke:desktop:ui": "node scripts/test-desktop-ui.mjs"
   },
   "dependencies": {
     "@react-three/drei": "10.7.7",
@@ -84,6 +85,8 @@
     "@types/seedrandom": "3.0.8",
     "@types/three": "0.185.2",
     "@vitejs/plugin-react": "5.2.0",
+    "electron": "45.2.3",
+    "electron-builder": "26.18.0",
     "puppeteer-core": "^24.43.1",
     "tsx": "^4.23.1",
     "typescript": "5.8.3",

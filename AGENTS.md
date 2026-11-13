@@ -59,6 +59,7 @@ IndexedDB 键约定：
 - 旧 v1 户型转换保持类型映射（garage/office/other → office、原名保留，balcony 直通）、重叠修复、近邻共边吸附且不撞第三房、内墙窗丢弃和 applied/dropped 报告。门窗支持 `at/widthM`、入户门 `wall`、打通 `open:true`；非法提示回落到默认位置和尺寸。识别 prompt/schema 调整时评估 Home3D 的识别部分，勿假定三个仓库完全一致。
 - `src/three/HomeEditor.tsx` 只在 `planTab === 'home'` 时挂载，进入时 `requestView('top')`。旧模板/矩形模式的房间必须是不重叠矩形，L 形用两个矩形拼；矩形编辑器不得操作专业结构。家具不允许跨房间拖动。旧矩形房间小于家具时仅归中，不暗中缩模；专业模式按真实多边形及墙、门区、楼梯和挑空检验落位。
 - 新增/编辑门窗不自动重排家具，避让在下次重排生效；UI「换一换」调用 `reshuffleFurniture()`。`rebuild()` 仍是 store 动作，移除前检查脚本调用。
+- 无显式落点的「添加家具」优先落在房间内合法且不与现有家具碰撞的空位，必要时旋转 90°；空位与合法落位都不存在（模型大于可用空间）时按能放下的最大比例等比缩小并提示，连 10% 都放不下才沿用归中/`findArchitecturalPosition` 的旧落位。添加家具的 UI 先弹出长宽高（米）对话框，`addFurniture(modelId, at?, dimensions?)` 收到显式尺寸时按原值使用且不再自动缩放；该尺寸放不下时返回 `false`、保持弹窗并提示调小。对话框内嵌 `FurniturePreview`（R3F，`frameloop="demand"`），长边归一化到固定预览盒，宽度/高度/深度比例随输入实时变化并可拖动旋转；绝对尺寸仍以输入框米值为准。壁挂重叠校验只否决本次被移动、改尺寸或重新挂墙的壁挂件（`resolveWallFurniture` 的 `previous` 参数），新增或移动地面家具不得因为已有壁挂家具而失败。
 
 ## 渲染、相机与截图
 
@@ -88,7 +89,7 @@ IndexedDB 键约定：
 - 图标使用内联 SVG、strokeWidth 2、圆角线帽；字符图标加粗。文案中文在前、English 在后，类型/品牌/参数标签集中在 `src/ui/labels.ts` 和 `src/models/registry.ts`，搜索别名在 `src/models/search.ts`。
 - 弹窗根节点带 `data-modal`，3D 和编辑历史快捷键据此忽略输入。输入控件保留原生文本编辑快捷键。
 - 侧栏为「方案 Plan」（整宅 Home / 房间 Room）与「家具 Furniture」两个可折叠 Section；RoomTab 定义在 `src/ui/Sidebar.tsx`。显示开关在 TopBar 下拉，工程保存/打开与轻量布局导出、GitHub 仓库和反馈入口在侧栏底部，网格和种子在状态栏；种子不设输入框，store 的 setSeed 供脚本调用。
-- ≤720 px 使用默认关闭的覆盖式抽屉，顶栏可横滑、弹窗近全屏、AI 面板上下堆叠；移动样式集中在 `src/styles.css` 的媒体查询。桌面/移动侧栏滚动条有意隐藏，不加回。
+- 侧栏可手动折叠/展开，桌面侧栏滚动条有意隐藏，不加回。本项目只做电脑端：不提供手机访问模式、移动端媒体查询或手机布局，不要重新引入 `dev:mobile`、手机登录/HTTPS 访问、PWA 主屏幕安装或触屏专用布局。
 
 ## 本机 AI 中间件
 

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { aiStatus, type AiStatus } from './ai'
+import { aiStatus, LOCAL_AI_ENABLED, type AiStatus } from './ai'
 
 /** Keep login and the shared understand/render slot current while the panel is open. */
 export function useAiStatus() {
   const [status, setStatus] = useState<AiStatus | null>(null)
   useEffect(() => {
-    if (import.meta.env.PROD) return
+    if (!LOCAL_AI_ENABLED) return
     let alive = true
     let fetching = false
     const refresh = async () => {

@@ -21,6 +21,22 @@ const openingEvidence = Object.fromEntries(Object.entries(PLAN_SCHEMA.properties
 export const DEEPSEEK_PLAN_SCHEMA = { ...PLAN_SCHEMA, properties: { ...PLAN_SCHEMA.properties,
   openings: array(object({ ...openingEvidence, jambs: { type: 'array', items: point, minItems: 2, maxItems: 2 } })),
 } }
+export const DEEPSEEK_PLAN_EXAMPLE = {
+  version: 2,
+  source: { width: 1000, height: 800, bounds: [90,90,910,710], scale: .01, confidence: .8 },
+  levels: [{ id: 'L1', name: '一层', elevation: 0, height: 2.8 }],
+  spaces: [{ id: 'S1', name: '客厅', type: 'living', levelId: 'L1', kind: 'room',
+    polygon: [[110,110],[890,110],[890,690],[110,690]], stairConnection: 'unknown', stairDirection: null, stairFlights: [] }],
+  walls: [
+    { id: 'W1', levelId: 'L1', start: [100,100], end: [900,100], thickness: 20, height: 2.8, kind: 'exterior' },
+    { id: 'W2', levelId: 'L1', start: [900,100], end: [900,700], thickness: 20, height: 2.8, kind: 'exterior' },
+    { id: 'W3', levelId: 'L1', start: [900,700], end: [100,700], thickness: 20, height: 2.8, kind: 'exterior' },
+    { id: 'W4', levelId: 'L1', start: [100,700], end: [100,100], thickness: 20, height: 2.8, kind: 'exterior' },
+  ],
+  openings: [{ id: 'O1', wallId: 'W3', kind: 'door', jambs: [[600,700],[500,700]],
+    sill: 0, height: 2.1, operation: 'hinged', hinge: 'start', swing: 1 }],
+  furniture: [], dimensions: [], warnings: ['无尺寸标注，比例及高度为估计值'],
+}
 export const DETAIL_TRACE_PROMPT = `The FIRST image is the full coordinate reference. Additional images are overlapping DETAIL CROPS of that SAME drawing, not additional floors or rooms. Crop captions give [left,top,width,height] in the full image. Map crop-local positions back by adding left/top. Return ALL geometry in FULL-IMAGE pixels; never use crop coordinates or duplicate objects seen in multiple crops.
 OPENING EVIDENCE overrides the earlier offset/width output instructions: for each opening output jambs:[[x1,y1],[x2,y2]], the TWO STRUCTURAL GAP ENDPOINTS on its host wall CENTERLINE. The application computes offset and width. Do not use the free end of a swung door leaf or the outer edge of its swing arc as a jamb. A vertical-wall door stays on the vertical wall even if its open leaf is horizontal. Check each gap against its host and the two connected spaces.
 WALL CHECK: Thin outlined partitions are real walls too; black fill is not required. Trace the partition centerline, not its text label, open door leaf or curved swing arc. A passage gap remains open: do not close the boundary of a named separator/vestibule/hall region with an invented wall. Distinguish its true L/T wall segments from the neighboring door swing.

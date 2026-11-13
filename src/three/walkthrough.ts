@@ -16,7 +16,7 @@ export function startWalkthrough(root: RootState, canvas: HTMLCanvasElement, map
   if (!start) throw new Error('该房间没有足够的站立空间，请选择其他房间或调整家具')
   const levelId = map.rooms.find(r => r.room.id === roomId)!.levelId
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
-  renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia('(pointer:coarse)').matches ? 1.5 : 2))
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   renderer.setClearColor(SHELL.wall)
   const original = root.get().gl
   renderer.toneMapping = original.toneMapping; renderer.toneMappingExposure = original.toneMappingExposure
@@ -29,10 +29,7 @@ export function startWalkthrough(root: RootState, canvas: HTMLCanvasElement, map
   let dirty = true, editorPaused = false
   const editorLoop = root.get().frameloop
   let route: PlanPoint[] = [], index = 0, travelled = 0, total = 0
-  let down: { id: number; x: number; y: number; yaw: number; pitch: number; moved: boolean; threshold: number } | null = null
-  const pointers = new Map<number, { x: number; y: number }>()
-  let pinchDistance: number | null = null
-  const fingerDistance = () => { const [a,b] = [...pointers.values()]; return Math.hypot(a.x-b.x,a.y-b.y) }
+  let down: { id: number; x: number; y: number; yaw: number; pitch: number; moved: boolean } | null = null
   const abort = new AbortController(), raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2()
   const direction = new THREE.Vector3(), normal = new THREE.Vector3()
   const overlay = new THREE.Scene()
@@ -75,27 +72,17 @@ export function startWalkthrough(root: RootState, canvas: HTMLCanvasElement, map
   const onDown = (e: PointerEvent) => {
     if (!ready || e.button !== 0) return
     canvas.focus({ preventScroll: true }); canvas.setPointerCapture(e.pointerId)
-    pointers.set(e.pointerId, { x:e.clientX, y:e.clientY })
-    if (pointers.size > 1) { down = null; pinchDistance = fingerDistance(); return }
-    down = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw, pitch, moved: false, threshold: e.pointerType === 'touch' ? 10 : 6 }
+    down = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw, pitch, moved: false }
   }
   const onMove = (e: PointerEvent) => {
-    if (!pointers.has(e.pointerId)) return
-    pointers.set(e.pointerId, { x:e.clientX, y:e.clientY })
-    if (pointers.size > 1) {
-      const span = fingerDistance()
-      if (pinchDistance && span) zoom(camera.fov * (pinchDistance / span - 1))
-      pinchDistance = span; return
-    }
     if (!down || down.id !== e.pointerId) return
     const dx = e.clientX - down.x, dy = e.clientY - down.y
-    down.moved ||= Math.hypot(dx, dy) > down.threshold
+    down.moved ||= Math.hypot(dx, dy) > 6
     if (down.moved) { yaw = down.yaw - dx * .005; pitch = THREE.MathUtils.clamp(down.pitch + dy * .005, -1.45, 1.45); dirty = true }
   }
   const onUp = (e: PointerEvent) => {
-    if (!pointers.delete(e.pointerId)) return
-    const clicked = down?.id === e.pointerId && !down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= down.threshold
-    down = null; pinchDistance = null
+    const clicked = down?.id === e.pointerId && !down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6
+    down = null
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId)
     if (clicked && e.type === 'pointerup') pick(e.clientX, e.clientY)
   }

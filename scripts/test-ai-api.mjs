@@ -223,6 +223,7 @@ try {
   const key = 'offline-deepseek-test-key'
   aiApi({ deepseekApiKey: key }).configureServer({ middlewares: { use(handler) { middleware = handler } } })
   const nativeFetch = globalThis.fetch, nativeTimer = globalThis.setTimeout
+  const { DEEPSEEK_PLAN_EXAMPLE } = await import('./plan-schema.mjs')
   const plan = JSON.parse(readFileSync(new URL('./fixtures/plan-precision.json', import.meta.url), 'utf8'))
   plan.spaces.forEach(space => { space.stairConnection = 'unknown'; space.stairFlights = [] })
   const evidence = { ...plan, openings: plan.openings.map(({ offset, width, ...opening }) => {
@@ -239,7 +240,7 @@ try {
     calls++; sent = JSON.parse(options.body)
     assert.equal(options.headers.Authorization, `Bearer ${key}`)
     assert.equal(sent.model, 'deepseek-flash')
-    assert.equal(sent.max_tokens, 64000, 'dense floor plans need room for reasoning and complete JSON')
+    assert.equal(sent.max_tokens, 80000, 'dense floor plans need room for reasoning and complete JSON')
     assert.deepEqual(sent.thinking, { type: 'enabled' })
     assert.equal(sent.reasoning_effort, 'low', 'do not inherit the high-effort default')
     assert.equal(sent.messages[1].content[1].image_url.url, expectedImage)
@@ -250,7 +251,7 @@ try {
     })
     if (mode === 'network') throw new Error(`network error including ${key}`)
     if (typeof mode === 'number') return new Response(JSON.stringify({ error: { message: key } }), { status: mode })
-    const output = structuredClone(evidence)
+    const output = structuredClone(mode === 'example' ? DEEPSEEK_PLAN_EXAMPLE : evidence)
     if (mode === 'schema') output.walls[0].thickness = 'invalid'
     if (mode === 'enum') output.spaces[0].kind = 'invented'
     if (mode === 'missing') delete output.spaces[0].polygon
@@ -258,8 +259,17 @@ try {
     if (mode === 'extra') output.unexpected = true
     if (mode === 'wrong-host') output.openings[0].jambs[0][1] += 80
     if (mode === 'image-size') output.source.width = 100
+    if (mode === 'no-choice') return new Response(JSON.stringify({ choices: [] }))
+    let content = JSON.stringify(output)
+    if (mode === 'fenced') content = `\`\`\`json\n${content}\n\`\`\``
+    if (mode === 'empty') content = ''
+    if (mode === 'blank') content = ' \n\t   '
+    if (mode === 'reasoning-only') content = null
+    if (mode === 'json') content = 'invalid'
+    if (mode === 'prose') content = `Here is the plan: ${content}`
+    if (mode === 'truncated') content = content.slice(0, -1)
     return new Response(JSON.stringify({ choices: [{ finish_reason: mode === 'length' ? 'length' : 'stop',
-      message: { content: mode === 'empty' ? '' : mode === 'json' ? 'invalid' : JSON.stringify(output) } }] }))
+      message: { content, reasoning_content: JSON.stringify(output) } }] }))
   }
   try {
     configure({ loginExit: 1 })
@@ -270,7 +280,28 @@ try {
     assert.equal(recognized.ok, true); assert.equal(recognized.engine, 'deepseek')
     assert.deepEqual(recognized.plan, plan); assert.ok(!JSON.stringify(recognized).includes(key))
     assert.equal(events().filter(event => event.type === 'exec').length, 0)
+    assert.ok(sent.messages[0].content.includes(`EXAMPLE JSON OUTPUT`))
+    assert.ok(sent.messages[0].content.includes(JSON.stringify(DEEPSEEK_PLAN_EXAMPLE)))
     checks++
+    mode = 'example'
+    const exampleResult = await request('understand', deepseekInput)
+    assert.equal(exampleResult.ok, true, 'the prompt example must pass the real schema and opening checks')
+    assert.equal(exampleResult.plan.openings[0].width, 100)
+    checks++
+    mode = 'fenced'
+    const beforeFenced = calls
+    assert.deepEqual((await request('understand', deepseekInput)).plan, plan, 'a complete fenced JSON object is safe to parse')
+    assert.equal(calls, beforeFenced + 1)
+    checks++
+    for (mode of ['empty', 'blank', 'reasoning-only', 'no-choice', 'json', 'prose', 'truncated']) {
+      const beforeInvalid = calls
+      const invalid = await request('understand', deepseekInput)
+      assert.equal(invalid.ok, false)
+      assert.match(invalid.error, ['empty', 'blank', 'reasoning-only'].includes(mode) ? /空白/ : mode === 'no-choice' ? /响应不完整/ : /JSON 格式/)
+      assert.equal(calls, beforeInvalid + 1, 'never retry a paid recognition automatically or parse reasoning_content')
+      checks++
+    }
+    mode = 'success'
     const beforeDetails = calls
     const detailInput = { ...deepseekInput, details: [{ image, rect: [20, 40, 100, 80] }], notes: '外凸空间是可走入阳台，通道口没有门扇。' }
     assert.equal((await request('understand', detailInput)).ok, true)

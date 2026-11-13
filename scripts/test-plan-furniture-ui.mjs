@@ -49,23 +49,14 @@ async function dragFromLibrary(page, viewport, x, y, cancel = false) {
     return { start: { x: card.x + card.width / 2, y: card.y + card.height / 2 }, end: { x: target.x, y: target.y } }
   }, { x, y })
   assert.ok(start.y > 0 && start.y < viewport.height && end.y > 0 && end.y < viewport.height, 'library and drop target simultaneously visible')
-  if (viewport.hasTouch) {
-    const client = await page.createCDPSession()
-    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] })
-    await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [end] })
-    await page.waitForSelector(x === null ? '.plan-furniture-drag-ghost' : '.plan-furniture-drop')
-    await client.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] })
-    await client.detach()
-  } else {
-    await page.mouse.move(start.x, start.y); await page.mouse.down(); await page.mouse.move(end.x, end.y, { steps: 5 })
-    await page.waitForSelector(x === null ? '.plan-furniture-drag-ghost' : '.plan-furniture-drop')
-    if (cancel) await page.keyboard.press('Escape')
-    await page.mouse.up()
-  }
+  await page.mouse.move(start.x, start.y); await page.mouse.down(); await page.mouse.move(end.x, end.y, { steps: 5 })
+  await page.waitForSelector(x === null ? '.plan-furniture-drag-ghost' : '.plan-furniture-drop')
+  if (cancel) await page.keyboard.press('Escape')
+  await page.mouse.up()
   await page.waitForSelector('.plan-furniture-drop', { hidden: true })
 }
 try {
-  for (const viewport of [{ width: 1500, height: 1000 }, { width: 390, height: 844, isMobile: true, hasTouch: true }, { width: 844, height: 390, isMobile: true, hasTouch: true }]) {
+  for (const viewport of [{ width: 1500, height: 1000 }]) {
     const context = await browser.createBrowserContext(), page = await context.newPage()
     await page.setViewport({ ...viewport, deviceScaleFactor: 1 })
     let pending, requests = 0
@@ -173,15 +164,7 @@ try {
       const sized = await snapshot(page)
       await click(page, '放大 +')
       const start = await screen(page, 600, 550), end = await screen(page, 620, 550)
-      if (viewport.hasTouch) {
-        const client = await page.createCDPSession()
-        await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] })
-        await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [end] })
-        await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        await client.detach()
-      } else {
-        await page.mouse.move(start.x, start.y); await page.mouse.down(); await page.mouse.move(end.x, end.y, { steps: 4 }); await page.mouse.up()
-      }
+      await page.mouse.move(start.x, start.y); await page.mouse.down(); await page.mouse.move(end.x, end.y, { steps: 4 }); await page.mouse.up()
       assert.notDeepEqual(await snapshot(page), sized, 'drag under zoom changes draft')
       const dragged = await snapshot(page)
       await click(page, '撤销 Undo')
@@ -196,7 +179,8 @@ try {
       const viewBefore = await page.$eval(trace, node => node.getAttribute('viewBox'))
       const panStart = await screen(page, 600, 500)
       await page.mouse.move(panStart.x, panStart.y); await page.mouse.down(); await page.mouse.move(panStart.x + 25, panStart.y + 15); await page.mouse.up()
-      assert.notEqual(await page.$eval(trace, node => node.getAttribute('viewBox')), viewBefore)
+      // The pan commits through React state; wait for the new viewBox instead of reading it immediately.
+      await page.waitForFunction((trace, viewBefore) => document.querySelector(trace)?.getAttribute('viewBox') !== viewBefore, { timeout: 5000 }, trace, viewBefore)
       assert.deepEqual(await snapshot(page), dragged, 'pan does not edit furniture')
       await click(page, '全图 Fit')
       await click(page, '选择 / 移动')
@@ -222,13 +206,12 @@ try {
         const dx = camera.position.x - controls.target.x, dz = camera.position.z - controls.target.z
         return s.planTab === 'room' && s.projection === 'isometric' && camera.isOrthographicCamera && Math.hypot(dx, dz) > 1
       })
-      if (viewport.hasTouch) assert.ok(await page.$('.sidebar.collapsed'), 'mobile generated scene is not covered by the drawer')
       const actual = await page.evaluate(() => window.__store.getState().furniture)
       assert.deepEqual(actual.map(item => item.id), expected.map(item => item.id))
       const sofa = actual.find(item => item.id === added)
       assert.equal(sofa.modelId, 'builtin:sofa'); assert.equal(sofa.params.Width, 2); assert.equal(sofa.scale, .8)
       assert.ok(Math.abs(sofa.rotationY - Math.PI / 6) < 1e-8)
-      assert.ok(Math.abs(sofa.position[0] - .2) < (viewport.hasTouch ? .04 : 1e-6) && Math.abs(sofa.position[1]) < (viewport.hasTouch ? .04 : 1e-6), `screen drag converts to room-local metres (touch coordinates may round to a screen pixel): ${JSON.stringify(sofa.position)}`)
+      assert.ok(Math.abs(sofa.position[0] - .2) < 1e-6 && Math.abs(sofa.position[1]) < 1e-6, `screen drag converts to room-local metres: ${JSON.stringify(sofa.position)}`)
       assert.equal(sofa.source, 'manual')
       assert.ok(actual.every(item => item.roomId !== 'living' && item.roomId !== 'upper'))
       const outlines = await page.evaluate(async () => {
@@ -272,7 +255,7 @@ try {
       assert.deepEqual(await page.evaluate(() => window.__store.getState().furniture), [], 'UI can intentionally import no furniture')
       assert.equal(requests, 3, 'editing and retry never re-run AI')
       assert.deepEqual(errors, [])
-      console.log(`2D furniture: ${viewport.width}x${viewport.height} passed (touch=${!!viewport.hasTouch})`)
+      console.log(`2D furniture: ${viewport.width}x${viewport.height} passed`)
     } finally { await context.close() }
   }
 } finally { await browser.close() }

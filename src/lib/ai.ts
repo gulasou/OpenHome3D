@@ -5,6 +5,8 @@
 import { del, delMany, get, keys, set, setMany } from 'idb-keyval'
 import type { FurnitureInstance } from '../models/registry'
 
+export const LOCAL_AI_ENABLED = import.meta.env.DEV || import.meta.env.MODE === 'desktop'
+
 export interface AiStatus {
   ok: boolean
   codex: {
@@ -61,8 +63,8 @@ export interface UnderstandError {
 }
 
 export async function aiStatus(): Promise<AiStatus | null> {
-  // Built previews and Pages have no local middleware; avoid repeated 404 probes.
-  if (import.meta.env.PROD) return null
+  // Static previews and Pages have no local middleware; desktop bundles do.
+  if (!LOCAL_AI_ENABLED) return null
   try {
     const r = await fetch('/api/ai/status', { cache: 'no-store' })
     return (await r.json()) as AiStatus

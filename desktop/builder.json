@@ -1,0 +1,26 @@
+{
+  "appId": "com.openhome3d.desktop",
+  "productName": "OpenHome3D",
+  "directories": { "app": ".local/desktop-app", "output": "release" },
+  "files": ["**/*", "!node_modules/**/*"],
+  "asar": true,
+  "npmRebuild": false,
+  "win": {
+    "target": [{ "target": "nsis", "arch": ["x64"] }],
+    "icon": "public/brand/icon-512.png",
+    "artifactName": "OpenHome3D-${version}-Windows-${arch}-Setup.${ext}",
+    "signExecutable": false
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowElevation": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "deleteAppDataOnUninstall": false,
+    "runAfterFinish": false,
+    "installerLanguages": ["zh_CN", "en_US"],
+    "license": "LICENSE"
+  }
+}

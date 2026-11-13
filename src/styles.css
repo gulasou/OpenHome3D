@@ -60,28 +60,6 @@ body {
   height: 100%;
 }
 
-.mobile-access {
-  height: 100dvh;
-  overflow: auto;
-  padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
-}
-.mobile-access-card {
-  max-width: 420px;
-  margin: 24px auto;
-  padding: 24px;
-  border: 2px solid var(--ink);
-  background: var(--panel);
-  box-shadow: var(--shadow);
-  font-size: 14px;
-}
-.mobile-access-card h1 { font-size: 24px; }
-.mobile-access-card label { display: block; font-weight: 700; margin-top: 20px; }
-.mobile-access-card input { width: 100%; min-height: 44px; font-size: 16px; margin: 8px 0 16px; }
-.mobile-access-card .btn { width: 100%; min-height: 44px; font-size: 16px; }
-.mobile-access-card details { margin-top: 24px; }
-.mobile-access-card summary { cursor: pointer; min-height: 44px; }
-.mobile-access-card [role='alert'] { color: #9b2424; }
-
 /* --- 3D canvas container (wired by the integrator around the R3F canvas) --- */
 .app-canvas {
   position: fixed;
@@ -825,7 +803,7 @@ textarea.input:focus,
 .lighting-slider { display:block; margin:12px 0; }
 .lighting-slider > span { display:flex; justify-content:space-between; gap:8px; }
 .lighting-slider input { width:100%; }
-.display-pop { max-height:calc(100dvh - 90px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y:auto; overscroll-behavior:contain; }
+.display-pop { max-height:calc(100dvh - 90px); overflow-y:auto; overscroll-behavior:contain; }
 .wall-texture-control { display:flex; flex-direction:column; gap:6px; padding:10px 0; border-top:1px solid var(--ink); border-bottom:1px solid var(--ink); max-width:280px; }
 .wall-texture-control img { width:100%; height:72px; object-fit:contain; }
 .wall-texture-control button,.wall-texture-control input { min-height:44px; }
@@ -1822,162 +1800,6 @@ textarea.input:focus,
 }
 
 
-/* ------------------------------ mobile (≤720px) -----------------------------
-   Sidebar becomes an overlay drawer (closed by default — see uiStore),
-   canvas/overlay go full-width, chrome compacts, modals go near-fullscreen,
-   the AI panel stacks vertically.
---------------------------------------------------------------------------- */
-
-@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
-  .app-canvas,
-  body.sidebar-collapsed .app-canvas {
-    left: 0;
-  }
-
-  .ui-overlay,
-  .ui-overlay.collapsed {
-    left: 0;
-  }
-
-  /* drawer floats above the canvas when open (sidebar z 30 > overlay z 20) */
-  .sidebar {
-    box-shadow: 10px 0 30px rgba(26, 26, 26, 0.28);
-    left: env(safe-area-inset-left);
-    padding-top: env(safe-area-inset-top);
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
-  /* drawer handle sits lower so it never fights the top bar */
-  .edge-toggle {
-    top: auto;
-    bottom: calc(76px + env(safe-area-inset-bottom));
-    transform: none;
-    margin-left: env(safe-area-inset-left);
-    width: 44px;
-    height: 44px;
-  }
-
-  /* top bar: compact + horizontally scrollable as a last resort */
-  .topbar {
-    top: calc(8px + env(safe-area-inset-top));
-    left: calc(8px + env(safe-area-inset-left));
-    right: calc(8px + env(safe-area-inset-right));
-  }
-
-  .cam-bar {
-    gap: 2px;
-    padding: 2px 3px;
-    max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .cam-bar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .cam-bar .icon-btn {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-  }
-
-  .cam-bar .icon-btn svg {
-    width: 18px;
-    height: 18px;
-  }
-
-  .cam-btn {
-    padding: 4px 6px;
-    min-height: 44px;
-    font-size: 11px;
-  }
-
-  .cam-bar .cbx {
-    white-space: nowrap;
-  }
-
-  .cam-sep {
-    margin: 0 2px;
-  }
-
-  /* status bar: compact, hint text dropped */
-  .statusbar {
-    bottom: calc(8px + env(safe-area-inset-bottom));
-    gap: 6px;
-    padding: 0 8px;
-    justify-content: flex-start;
-    flex-wrap: wrap;
-  }
-
-  .status-hint {
-    display: none;
-  }
-
-  .status-info {
-    font-size: 8px;
-  }
-
-  .sel-pill {
-    max-width: calc(100vw - 16px);
-  }
-
-  /* display popover anchors to the viewport right edge */
-  .display-pop {
-    position: fixed;
-    top: calc(64px + env(safe-area-inset-top));
-    right: 8px;
-    left: auto;
-  }
-
-  /* modals go near-fullscreen */
-  .modal-panel {
-    width: calc(100vw - 20px);
-    height: calc(100vh - 40px);
-    height: calc(100dvh - 40px);
-  }
-
-  .mb-grid {
-    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
-  }
-
-  /* AI render panel: history = horizontal strip on top, controls = bottom sheet */
-  .ai-cols {
-    flex-direction: column;
-    overflow-y: auto;
-  }
-
-  .ai-history {
-    width: auto;
-    height: 112px;
-    border-right: none;
-    border-bottom: 2px solid var(--ink);
-    display: flex;
-    flex-direction: row;
-    gap: 8px;
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-
-  .ai-history .ai-hist-item {
-    flex: none;
-    width: 104px;
-  }
-
-  .ai-center {
-    flex: none;
-    min-height: 52vh;
-    min-height: 52dvh;
-  }
-
-  .ai-right {
-    width: auto;
-    border-left: none;
-    border-top: 2px solid var(--ink);
-    overflow-y: visible;
-  }
-}
-
 /* Architectural trace review uses the same calibrated geometry as the 3D shell. */
 [data-architecture-panel] details {margin-top:10px;border-top:2px solid var(--ink);padding-top:8px}
 [data-architecture-panel] summary {cursor:pointer;font-weight:700;font-size:12px}
@@ -1990,6 +1812,8 @@ textarea.input:focus,
 .plan-dialog::backdrop { background:rgba(26,26,26,.72); }
 .plan-dialog-header { flex-shrink:0; padding:16px 20px; border-bottom:2px solid var(--ink); }
 .plan-dialog-header h2 { margin:0; font-size:18px; }
+/* The heading only receives programmatic focus to enter the dialog; a focus ring around it reads as a stray input. */
+.plan-dialog-header h2:focus { outline:none; }
 .plan-dialog-body { min-height:0; overflow:auto; overscroll-behavior:contain; padding:16px 20px; }
 .plan-dialog-actions { flex-shrink:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:12px; padding:14px 20px; border-top:2px solid var(--ink); }
 .plan-dialog-actions button { min-height:44px; }
@@ -2000,20 +1824,17 @@ textarea.input:focus,
 .plan-review-controls details { margin:12px 0; }
 .plan-legacy-review { display:grid; grid-template-columns:2fr 1fr; gap:16px; }
 .plan-dialog-compact { width:min(560px,calc(100vw - 32px)); }
+/* Live model preview inside the add-size dialog; the longest side is normalised. */
+.furniture-preview { margin:0 0 12px; }
+.furniture-preview-canvas { height:200px; border:2px solid var(--ink); border-radius:4px; background:var(--panel); overflow:hidden; touch-action:none; }
+.furniture-preview-canvas canvas { display:block; width:100% !important; height:100% !important; }
+.furniture-preview .caption { margin:6px 0 0; }
 .plan-recognition { text-align:center; padding:16px 0; }
 .plan-recognition [role=status] { font-size:20px; font-weight:bold; }
 .plan-recognition-time { font-variant-numeric:tabular-nums; }
 .plan-recognition-spinner { display:inline-block; width:32px; height:32px; border:4px solid var(--ink); border-top-color:var(--yellow); border-radius:50%; animation:plan-spin 1s linear infinite; }
 @keyframes plan-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .plan-recognition-spinner { animation:none; } }
-@media (max-width:720px), (pointer: coarse) and (max-height:500px) {
-  .plan-dialog { inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); width:calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)); max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
-  .plan-dialog-header,.plan-dialog-body,.plan-dialog-actions { padding:12px; }
-  .plan-dialog-header h2 { font-size:16px; }
-  .plan-dialog-actions button { flex:1; }
-  .plan-legacy-review { grid-template-columns:1fr; }
-}
-
 .plan-dialog-body:has(> .plan-dialog-image) { display:flex; flex-direction:column; }
 .plan-dialog-body > .plan-dialog-image { min-height:0; }
 .plan-dialog-review { height:min(950px,calc(100dvh - 32px)); }
@@ -2073,40 +1894,7 @@ textarea.input:focus,
 .walk-controls button { flex:1; }
 .walk-controls select { width:100%; }
 .walk-viewer { height:clamp(220px,55dvh,600px); }
-.walk-viewer canvas { cursor:crosshair; user-select:none; -webkit-touch-callout:none; }
+.walk-viewer canvas { cursor:crosshair; user-select:none; }
 .walk-status { min-height:2.5em; overflow-wrap:anywhere; }
 .walk-dialog .plan-dialog-actions { display:grid; grid-template-columns:1.3fr 1fr 1fr 1.3fr; }
 .walk-dialog .plan-dialog-actions button { min-width:0; }
-@media (max-width:720px), (pointer:coarse) and (max-height:500px) {
-  .walk-dialog { inset:0; margin:0; width:100vw; height:100dvh; max-height:100dvh; border:0; box-shadow:none; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-  .walk-dialog .plan-dialog-header { padding:8px 12px; }
-  .walk-dialog .plan-dialog-header h2 { font-size:16px; }
-  .walk-dialog .plan-dialog-body { flex:1; display:grid; grid-template-rows:auto auto minmax(120px,1fr) auto; gap:8px; padding:8px 12px; overflow:hidden; }
-  .walk-controls { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr) 82px; gap:6px; }
-  .walk-controls label { min-width:0; font-size:12px; }
-  .walk-controls select { min-width:0; font-size:16px; }
-  .walk-controls button { padding:4px; font-size:13px; }
-  .walk-help { margin:0; font-size:12px; line-height:1.4; }
-  .walk-details { display:none; }
-  .walk-viewer { height:auto; min-height:0; }
-  .walk-status { margin:0; min-height:2.8em; max-height:4.2em; overflow:auto; font-size:14px; line-height:1.4; }
-  .walk-dialog .plan-dialog-actions { gap:6px; padding:8px 12px; }
-  .walk-dialog .plan-dialog-actions button { min-height:48px; padding:4px; font-size:13px; }
-}
-@media (pointer:coarse) and (orientation:landscape) and (max-height:500px) {
-  .walk-dialog .plan-dialog-body { grid-template-columns:220px minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); }
-  .walk-controls { grid-column:1; grid-row:1; grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .walk-controls button { grid-column:1 / -1; }
-  .walk-help { grid-column:1; grid-row:2; }
-  .walk-status { grid-column:1; grid-row:3; min-height:0; max-height:none; }
-  .walk-viewer { grid-column:2; grid-row:1 / -1; }
-}
-@media (max-width:600px) {
-  .plan-furniture-workspace { grid-template-columns:minmax(0,1fr); }
-  .plan-dialog-furniture .plan-furniture-canvas { height:30dvh; min-height:180px; }
-  .plan-furniture-library { max-height:230px; }
-}
-@media (max-height:500px) {
-  .plan-dialog-furniture .plan-furniture-canvas { height:calc(100dvh - 160px); min-height:160px; }
-  .plan-furniture-library { max-height:calc(100dvh - 160px); }
-}

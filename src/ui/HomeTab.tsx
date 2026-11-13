@@ -7,7 +7,7 @@ import { useUI } from './uiStore'
 import { HOME_TEMPLATES } from '../gen/templates'
 import { ROOM_TYPES, getRoomType } from '../gen/roomTypes'
 import { planJsonToHome, type ImportReport } from '../gen/importPlan'
-import { aiStatus, cancelAiTask, downscaleImageToPng, understandPlan, planDetailImages, type PlanDetailImage } from '../lib/ai'
+import { aiStatus, cancelAiTask, downscaleImageToPng, understandPlan, planDetailImages, LOCAL_AI_ENABLED, type PlanDetailImage } from '../lib/ai'
 import { requestView } from '../three/runtime'
 import {
   roomById,
@@ -229,7 +229,7 @@ function ImportRow() {
   }
 
   const onFile = async (file: File | undefined) => {
-    if (!file || phase !== 'idle' || import.meta.env.PROD) return
+    if (!file || phase !== 'idle' || !LOCAL_AI_ENABLED) return
     const generation = ++generationRef.current
     startRef.current = Date.now()
     setElapsed(0)
@@ -278,7 +278,6 @@ function ImportRow() {
     if (furniture !== undefined) {
       useStore.getState().setPlanTab('room')
       useStore.getState().setProjection('isometric')
-      if (window.matchMedia('(max-width: 720px), (pointer: coarse) and (max-height: 500px)').matches && !useUI.getState().collapsed) useUI.getState().toggleCollapsed()
       requestAnimationFrame(() => requestView('reset'))
     }
   }
@@ -287,9 +286,9 @@ function ImportRow() {
     <div style={{ padding: '3px 0' }}>
       <input ref={fileRef} type="file" accept="image/png,image/jpeg" style={{ display: 'none' }}
         onChange={(e) => void onFile(e.target.files?.[0])}/>
-      {import.meta.env.PROD && <p className="caption">本机运行 npm run dev 后可使用 AI 识别。<br />AI import is available in the local dev server.</p>}
+      {!LOCAL_AI_ENABLED && <p className="caption">本机运行 npm run dev 后可使用 AI 识别。<br />AI import is available in the local dev server.</p>}
       <label className="caption">识别模型 Recognition model
-        <select className="input" aria-label="户型识别模型" value={provider} disabled={import.meta.env.PROD || phase !== 'idle' || !!pending}
+        <select className="input" aria-label="户型识别模型" value={provider} disabled={!LOCAL_AI_ENABLED || phase !== 'idle' || !!pending}
           onChange={e => setProvider(e.target.value as 'codex' | 'deepseek')}>
           <option value="codex">Codex</option>
           <option value="deepseek">DeepSeek</option>
@@ -298,11 +297,11 @@ function ImportRow() {
       {provider === 'deepseek' && <p className="caption">户型图将发送至 DeepSeek 识别，使用你配置的 API 账户。</p>}
       <label className="caption">补充识别说明（可选）
         <textarea className="input" aria-label="补充识别说明" maxLength={1200} rows={2} value={notes}
-          disabled={import.meta.env.PROD || phase !== 'idle' || !!pending}
+          disabled={!LOCAL_AI_ENABLED || phase !== 'idle' || !!pending}
           placeholder="例如：某处凸出区域是可走入阳台；某个开口没有门扇。"
           onChange={e => setNotes(e.target.value)} />
       </label>
-      <div className="btn-row"><GhostButton style={miniBtnStyle} disabled={import.meta.env.PROD} onClick={() => fileRef.current?.click()}>
+      <div className="btn-row"><GhostButton style={miniBtnStyle} disabled={!LOCAL_AI_ENABLED} onClick={() => fileRef.current?.click()}>
         导入户型图 Import plan
       </GhostButton></div>
       {pending ? <PlanReview plan={pending.home.architecture} home={pending.home} image={pending.dataUrl}

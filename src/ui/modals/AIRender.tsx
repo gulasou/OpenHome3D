@@ -14,6 +14,7 @@ import {
   historyRemove,
   nearestAspect,
   prepareWanImage,
+  LOCAL_AI_ENABLED,
   type RenderMeta,
 } from '../../lib/ai'
 import { PRESET_GROUPS, PRESERVE_TEXTURE_PROMPT, presetFragments, presetLabel } from '../../lib/aiPresets'
@@ -350,7 +351,7 @@ export default function AIRender() {
                   : 'codex 未登录 — 请在终端运行 codex login 后重试。Not logged in — run: codex login.'}
             </div>
           )}
-          {!status && <div className="ai-warn">{import.meta.env.PROD
+          {!status && <div className="ai-warn">{!LOCAL_AI_ENABLED
             ? '本机功能：运行 npm run dev 并配置识别或渲染模型后可用。线上演示不提供 AI 服务。Local dev server required.'
             : '正在连接本机 AI 服务 Connecting to the local AI service…'}</div>}
           {rendering && <p className="hint">关闭面板后继续渲染；顶部 AI 按钮可查看或取消。刷新或关闭页面将{provider === 'wan' ? '停止等待结果' : '中止本机任务'}。</p>}
@@ -377,7 +378,7 @@ export default function AIRender() {
 
           <div className="form-row">
             <span className="lbl">模型 Model</span>
-            <select className="input" aria-label="渲染模型" value={provider} disabled={rendering || import.meta.env.PROD}
+            <select className="input" aria-label="渲染模型" value={provider} disabled={rendering || !LOCAL_AI_ENABLED}
               onChange={e => updateForm({ provider: e.target.value as 'codex' | 'wan' })}>
               <option value="codex">Codex · image_gen</option>
               <option value="wan">阿里百炼 · wan2.7-image-pro</option>

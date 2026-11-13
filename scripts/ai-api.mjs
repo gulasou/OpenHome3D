@@ -139,6 +139,8 @@ function runCodex(args, timeoutMs) {
       const command = codexCommand()
       child = spawn(command.file, [...command.args, ...args], {
         stdio: ['ignore', 'pipe', 'pipe'],
+        // Only CLI children run Electron as Node; renderer/GPU children must not.
+        env: process.versions.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env,
         detached: process.platform !== 'win32',
         windowsHide: true,
       })

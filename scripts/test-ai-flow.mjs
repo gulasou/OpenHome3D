@@ -231,7 +231,6 @@ try {
 
   // Recognition shares the backend slot: queued cancellation targets its actual owner.
   await page.click('.ai-panel button[title="Close"]')
-  await page.setViewport({ width: 390, height: 500 })
   await page.evaluate(() => window.__store.getState().setPlanTab('home'))
   const recognitionBefore = await page.evaluate(() => window.__store.getState().exportProject())
   assert.equal(await page.$eval('[aria-label="户型识别模型"]', input => input.value), 'codex')
@@ -284,10 +283,6 @@ try {
   await uploadPlan()
   await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent.includes('Queued…'))
   assert.equal(await page.$eval(dialog, node => node.matches(':modal') && node.parentElement === document.body), true)
-  assert.equal(await page.$eval(dialog, node => [...node.querySelectorAll('.plan-dialog-actions button')].every(button => {
-    const rect = button.getBoundingClientRect()
-    return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
-  })), true, 'short mobile queue keeps Cancel and Kill visible')
   await page.screenshot({ path: join(output, 'recognition-queued.png') })
   const beforeQueueCancel = [...cancellationPaths]
   await clickText('放弃识别 Cancel', `${dialog} button`)
@@ -343,7 +338,6 @@ try {
   await page.waitForFunction(() => !!window.__store.getState().home.architecture)
   assert.notEqual(await page.evaluate(() => window.__store.getState().exportProject()), recognitionBefore, 'only explicit Import applies the reviewed plan')
   // DeepSeek follows the same draft-editing path and generates models without a second AI request.
-  await page.setViewport({ width: 1600, height: 1000 })
   await page.evaluate(() => window.__store.getState().setPlanTab('home'))
   await page.select('[aria-label="户型识别模型"]', 'deepseek')
   const beforeDeepseek = await page.evaluate(() => window.__store.getState().exportProject())

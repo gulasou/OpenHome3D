@@ -14,7 +14,7 @@ async function click(page, text, root = 'dialog[open]') {
 }
 async function ready(page) { await page.waitForFunction(() => document.querySelector('.tour-viewer canvas') && !document.querySelector('.tour-loading'), { timeout: 60000 }) }
 try {
-  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844, isMobile: true, hasTouch: true }, { width: 844, height: 390, isMobile: true, hasTouch: true }]) {
+  for (const viewport of [{ width: 1440, height: 1000 }]) {
     const context = await browser.createBrowserContext(), page = await context.newPage()
     await page.setViewport(viewport)
     let aiWrites = 0
@@ -26,7 +26,7 @@ try {
       await page.goto(appUrl(), { waitUntil: 'networkidle0' })
       await page.waitForFunction(() => !!window.__three?.get().controls && !!window.__store)
       await page.waitForSelector('.loading-veil', { hidden: true })
-      if (!viewport.hasTouch) {
+      {
         const restored = await page.evaluate(async () => {
           const { requestView, generatePanoramaTour } = await import('/src/three/runtime.ts')
           const pause = () => new Promise(resolve => setTimeout(resolve, 700))
@@ -64,7 +64,7 @@ try {
         let meshes = 0; window.__three.get().scene.getObjectByName('furniture:tour-chair')?.traverse(o => { if (o.isMesh) meshes++ }); return meshes > 0
       })
       // Capture a direction-coloured cube using the actual GPU conversion.
-      if (!viewport.hasTouch) {
+      {
         const directions = await page.evaluate(async () => {
           const THREE = await import('/node_modules/three/build/three.module.js')
           const { renderPanorama } = await import('/src/three/panoramaCapture.ts')
@@ -96,10 +96,9 @@ try {
         const a=new DOMPoint(...before).matrixTransform(map.getScreenCTM()),b=new DOMPoint(...next).matrixTransform(map.getScreenCTM())
         return{before,next,start:{x:a.x,y:a.y},end:{x:b.x,y:b.y}}
       })
-      if(viewport.hasTouch){const c=await page.createCDPSession();await c.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[pointDrag.start]});await c.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[pointDrag.end]});await c.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await c.detach()}
-      else{await page.mouse.move(pointDrag.start.x,pointDrag.start.y);await page.mouse.down();await page.mouse.move(pointDrag.end.x,pointDrag.end.y);await page.mouse.up()}
+      await page.mouse.move(pointDrag.start.x, pointDrag.start.y); await page.mouse.down(); await page.mouse.move(pointDrag.end.x, pointDrag.end.y); await page.mouse.up()
       const actualPoint=await page.$eval('[data-tour-point="bed2"] circle',c=>[Number(c.getAttribute('cx')),Number(c.getAttribute('cy'))])
-      actualPoint.forEach((v,i)=>assert.ok(Math.abs(v-pointDrag.next[i])<.08,'viewpoint drag uses SVG metres under touch rounding'))
+      actualPoint.forEach((v,i)=>assert.ok(Math.abs(v-pointDrag.next[i])<.08,'viewpoint drag uses SVG metres'))
       await page.screenshot({ path:join(output,`setup-${viewport.width}.png`) })
       await page.evaluate(() => {
         const root=window.__three.get(); window.__beforeTour={project:window.__store.getState().exportProject(),active:window.__store.getState().activeRoomId,selected:window.__store.getState().selectedId,camera:root.camera.position.toArray(),quaternion:root.camera.quaternion.toArray(),target:root.controls.target.toArray()}
@@ -125,8 +124,7 @@ try {
       await click(page,'编辑热点')
       await page.$eval('.tour-viewer',n=>n.scrollIntoView({block:'center'}))
       const canvas=await page.$('.tour-viewer canvas'), box=await canvas.boundingBox()
-      if(viewport.hasTouch) await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2)
-      else await page.mouse.click(box.x+box.width/2,box.y+box.height/2)
+      await page.mouse.click(box.x+box.width/2,box.y+box.height/2)
       const target=await page.$eval('[aria-label="热点目标房间"]',n=>n.options[1].value)
       await page.select('[aria-label="热点目标房间"]',target); await click(page,'添加热点')
       await page.waitForSelector('.tour-hotspot')
@@ -134,8 +132,7 @@ try {
       const markerBefore=await page.$eval('.tour-hotspot',n=>n.getBoundingClientRect().left)
       const viewerBox=await (await page.$('.tour-viewer canvas')).boundingBox()
       const dragStart={x:viewerBox.x+viewerBox.width*.25,y:viewerBox.y+viewerBox.height*.5},dragEnd={x:dragStart.x+45,y:dragStart.y+10}
-      if(viewport.hasTouch){const c=await page.createCDPSession();await c.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[dragStart]});await c.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[dragEnd]});await c.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await c.detach()}
-      else{await page.mouse.move(dragStart.x,dragStart.y);await page.mouse.down();await page.mouse.move(dragEnd.x,dragEnd.y,{steps:4});await page.mouse.up()}
+      await page.mouse.move(dragStart.x,dragStart.y);await page.mouse.down();await page.mouse.move(dragEnd.x,dragEnd.y,{steps:4});await page.mouse.up()
       assert.ok(Math.abs(await page.$eval('.tour-hotspot',n=>n.getBoundingClientRect().left)-markerBefore)>5,'drag rotates view and reprojects hotspot')
       assert.equal(await page.$('[aria-label="热点目标房间"]'),null,'drag does not create another hotspot')
       await click(page,'放大 +')
@@ -173,7 +170,7 @@ try {
       await click(page,'编辑热点')
       await click(page,'删除热点'); assert.equal(await page.$('.tour-hotspot'),null)
       // Reuse the generated direction image to check the sphere mapping, not just the export shader.
-      if(!viewport.hasTouch){
+      {
         await page.evaluate(async()=>{const {usePanoramaTour}=await import('/src/state/panoramaTour.ts');const t=usePanoramaTour.getState().tour;window.__keptTour=t;usePanoramaTour.getState().setTour({...t,nodes:t.nodes.map(n=>({...n,image:window.__directionImage,hotspots:[]}))})})
         await ready(page)
         const shot=await (await page.$('.tour-viewer canvas')).screenshot({encoding:'base64'})

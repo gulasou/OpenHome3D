@@ -1,4 +1,4 @@
-import { DEEPSEEK_PLAN_SCHEMA, UNDERSTAND_PROMPT, DETAIL_TRACE_PROMPT } from './plan-schema.mjs'
+import { DEEPSEEK_PLAN_SCHEMA, DEEPSEEK_PLAN_EXAMPLE, UNDERSTAND_PROMPT, DETAIL_TRACE_PROMPT } from './plan-schema.mjs'
 import { measuredOpenings } from './plan-opening-evidence.mjs'
 
 /** JSON mode guarantees JSON syntax; the application's wire schema still needs checking. */
@@ -26,11 +26,11 @@ export async function recognizeDeepSeek(image, { apiKey, model }, signal, { deta
       method: 'POST', signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
-        model, stream: false, max_tokens: 64000,
+        model, stream: false, max_tokens: 80000,
         thinking: { type: 'enabled' }, reasoning_effort: 'low',
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: `${UNDERSTAND_PROMPT}\n${DETAIL_TRACE_PROMPT}\nKeep warnings brief; preserve all visible architecture and required fields. Match this schema exactly:\n${JSON.stringify(DEEPSEEK_PLAN_SCHEMA)}` },
+          { role: 'system', content: `${UNDERSTAND_PROMPT}\n${DETAIL_TRACE_PROMPT}\nKeep warnings brief; preserve all visible architecture and required fields. Match this schema exactly:\n${JSON.stringify(DEEPSEEK_PLAN_SCHEMA)}\nEXAMPLE JSON OUTPUT (format only; trace the uploaded image, never copy these example measurements or rooms):\n${JSON.stringify(DEEPSEEK_PLAN_EXAMPLE)}\nYour final answer must be one complete JSON object starting with { and ending with }. No explanation, Markdown fences, comments or ellipses.` },
           { role: 'user', content: [
             { type: 'text', text: 'Recognize this floor plan and return the complete JSON object.' + (imageSize ? ` FULL IMAGE width=${imageSize[0]}, height=${imageSize[1]} pixels. source.width/height must match these exactly; all crop coordinates refer to this image.` : '') },
             { type: 'image_url', image_url: { url: image, detail: 'original' } },
@@ -59,8 +59,16 @@ export async function recognizeDeepSeek(image, { apiKey, model }, signal, { deta
   try { result = await response.json() } catch { throw new Error('DeepSeek 返回了无法读取的响应，请重试') }
   const choice = result?.choices?.[0]
   if (choice?.finish_reason === 'length') throw new Error('DeepSeek 输出达到长度上限，户型数据不完整，请缩小图片范围后重试')
+  if (!choice?.message) throw new Error('DeepSeek 返回的响应不完整，缺少识别结果，请重试')
+  const content = choice.message.content
+  if (content == null || (typeof content === 'string' && !content.trim())) {
+    throw new Error('DeepSeek 返回了空白内容，未生成户型 JSON，请重新识别或切换识别模型')
+  }
   let plan
-  try { plan = JSON.parse(choice?.message?.content) } catch { throw new Error('DeepSeek 未返回有效的户型 JSON，请重试') }
+  try {
+    // Accept a complete JSON code block, never guess missing data or parse reasoning_content.
+    plan = JSON.parse(content.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1'))
+  } catch { throw new Error('DeepSeek 返回的户型 JSON 格式错误，可能包含说明文字或数据未写完，请重新识别') }
   if (!matchesSchema(plan, DEEPSEEK_PLAN_SCHEMA) || !plan.spaces.length || !plan.levels.length
     || plan.source.width <= 0 || plan.source.height <= 0 || plan.source.scale <= 0) {
     throw new Error('DeepSeek 返回的户型数据格式不完整，请重新识别')

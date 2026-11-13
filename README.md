@@ -17,6 +17,8 @@ OpenHome3D is the open-source edition of **家居生成器 Cartoon (Home Generat
 
 The [online demo](https://yuyou-dev.github.io/OpenHome3D/) runs entirely in the browser. Install the project locally to unlock the new Codex AI workflow.
 
+Windows 桌面安装版：`npm run dist:win` 生成 `release/` 下的安装程序，双击安装后无需运行 npm。AI 配置和浏览器工程迁移见 [Windows 使用说明](docs/windows-desktop.md)。
+
 ## ✨ AI milestone: floor plan in, finished room out
 
 The latest milestone adds a real AI layer to OpenHome3D, not just another editor control. Your own local [Codex CLI](https://github.com/openai/codex) gives the app two optional superpowers:
@@ -166,10 +168,6 @@ DASHSCOPE_API_KEY=你的北京地域百炼密钥
 
 ## A five-minute first project
 
-### Phone / 手机桌面应用（同一 Wi-Fi）
-
-Run `npm run mobile:setup -- <Wi-Fi IPv4>`, then `npm run dev:mobile` for HTTPS access from Android Chrome or iPhone Safari. Follow [the mobile setup guide](docs/mobile.md) for mkcert, phone certificate trust, private-network firewall rules, access codes, and adding the app to the home screen. The computer must remain running; designs are stored separately on each device. 手机首次配置与安装步骤见该指南。
-
 1. Choose **Home** and start with Studio, 1BR, or 2BR — or import a floor-plan image locally using Codex or DeepSeek.
 2. For templates, open **Room** to change type, dimensions or partition height. For imported architectural plans, use the structure panel to inspect levels, calibrate scale and edit walls/openings.
 3. Press **Shuffle** until the seeded furnishing feels close, then drag and edit individual pieces.
@@ -209,7 +207,7 @@ Only `npm run dev` provides AI endpoints. The Pages demo, production build and `
 
 ## Precision floor plans
 
-Imported architectural plans preserve non-rectangular spaces, explicit wall centerlines/thicknesses, wall-hosted openings, level metadata, stairs and voids. The original image, comparison and recognition progress use native top-layer dialogs: background controls stay inactive, Cancel/Close and Escape remain available, and the full drawing fits above the action bar on desktop and mobile.
+Imported architectural plans preserve non-rectangular spaces, explicit wall centerlines/thicknesses, wall-hosted openings, level metadata, stairs and voids. The original image, comparison and recognition progress use native top-layer dialogs: background controls stay inactive, Cancel/Close and Escape remain available, and the full drawing fits above the action bar on desktop.
 
 Use a verified distance for uniform scale calibration; conflicting dimensions and inferred heights remain visible. The structure panel edits existing wall and opening parameters. Free wall-node drawing, DWG/DXF/IFC exchange and automatic alignment of separate duplex images are not implemented. Levels are currently viewed individually. Raster recognition remains a draft for checking against measurements.
 
@@ -269,9 +267,9 @@ Most users only need `npm run dev`. Maintainers may also use:
 | `npm run check` | Build, layout, architecture, editor/search/camera and mocked AI middleware regressions |
 | `npm run smoke` | Layout determinism, bounds, collisions, door avoidance, templates, plan conversion and walls |
 | `npm run smoke:architecture` | Synthetic geometry/import/furniture/project/state regressions for architectural plans |
-| `npm run smoke:precision:ui` | Mocked import/review/cancel flow, native modal isolation, mobile image fit and structural editing |
+| `npm run smoke:precision:ui` | Mocked import/review/cancel flow, native modal isolation and structural editing |
 | `npm run smoke:wall-height:ui` | Whole-home and individual wall heights, multiple floors, undo, validation and persistence |
-| `npm run smoke:plan-furniture:ui` | Mocked 2D furniture editing, touch drag, exact import, empty drafts and failure recovery |
+| `npm run smoke:plan-furniture:ui` | Mocked 2D furniture editing, drag, exact import, empty drafts and failure recovery |
 | `npm run smoke:editor` | Edit history, preservation, openings, plan-image recovery, search, camera and screenshot regressions |
 | `npm run smoke:ai:live -- --run` | Explicit live check: one recognition and one generated image; requires a dev server and consumes account credits |
 | `npm run smoke:ai` | Middleware tests with a simulated codex executable; no real AI calls |
@@ -419,16 +417,18 @@ AI 渲染会检查本次任务已完成的图片结果，图片就绪后结束�
 
 **家具尺寸**：选中家具后显示实际宽、高、深（米），可分别调整并改变模型比例；尺寸按家具自身方向计算。支持内置、模型库和上传模型，以及撤销、工程保存和刷新恢复。越出可用空间或超出壁挂墙面时保留原尺寸。“恢复默认尺寸”恢复模型原始参数和缩放；独立尺寸生效时隐藏重复的宽高深参数。
 
+**添加家具尺寸**：在「添加家具」中选中模型后会先弹出尺寸对话框，按米预填该模型的宽度、高度、深度，可分别修改（会改变模型比例），并显示当前房间可用面积；「恢复默认」回到模型原始尺寸。对话框上方是该模型的实时 3D 预览，长边归一化显示、比例随输入变化，可拖动旋转；绝对尺寸以输入框米值为准。确认后按该尺寸放到房间空位，之后仍可在「选中」面板继续调整。填写的尺寸放不进当前房间时对话框保持打开并提示调小或换房间；不改尺寸直接添加时，放不下的模型仍会按可用空间自动等比缩小并提示。
+
 上传模型时可开启“允许壁挂”，在墙面预览中每次旋转 90° 确认贴墙方向；默认关闭。已有上传模型可在选中面板打开“壁挂设置”。保存设置后，再点击“挂到墙上”选择墙面并调整底部离地高度。设置按实际模型尺寸计算，支持撤销/重做、刷新和完整工程保存；同一模型在当前或其他装修方案仍有壁挂实例时，需先取消这些实例的壁挂才能修改。旧版 `wall_plant` 自动保留原有壁挂能力，新上传模型以用户设置为准。
 
 识别户型后，在核对弹窗点击「编辑家具」，即可在原图上添加和调整家具：
 
-1. 选择楼层和房间，从「平面家具库」把床、沙发等俯视线稿直接拖到图纸中的所选房间，松手添加；拖动时显示实际占地，红色预览表示非法位置，图纸外松手取消。手机可拖动线稿，在名称处滑动家具列表。也可点击卡片再点击图纸放置，点击「选择 / 移动」结束连续添加。每张平面图标明名称及尺寸，绑定具体的 3D 家具模型。
+1. 选择楼层和房间，从「平面家具库」把床、沙发等俯视线稿直接拖到图纸中的所选房间，松手添加；拖动时显示实际占地，红色预览表示非法位置，图纸外松手取消。也可点击卡片再点击图纸放置，点击「选择 / 移动」结束连续添加。每张平面图标明名称及尺寸，绑定具体的 3D 家具模型。
 2. 拖动家具调整位置，或在「已摆家具」列表选择家具，修改位置、角度、模型支持的宽深参数和等比缩放；支持删除、撤销与重做。
-3. 「放大 / 缩小 / 全图」调整图纸视图，「平移图纸」用于鼠标或手机单指平移。家具不能跨房间拖动，也不能进入墙、门区、楼梯和挑空。
+3. 「放大 / 缩小 / 全图」调整图纸视图，「平移图纸」用于鼠标拖动平移。家具不能跨房间拖动，也不能进入墙、门区、楼梯和挑空。
 4. 点击「生成 3D」按这份平面布置生成场景，并自动切换到轴测视图；位置、角度、尺寸及选定款式保持一致，空房间不会自动补家具。跳过「编辑家具」仍使用原来的「导入」流程。
 
-家具库和图纸共用 SVG 线稿，平面图表达家具类型与布置，具体外观以绑定的 3D 模型为准；无法确定物件类型的上传模型显示标明名称的「通用图例」。编辑和生成不重新调用 AI，2D 占地使用最终模型的实际尺寸。放弃导入不会更改当前方案，生成后可以整体撤销。草稿刷新后丢失；生成完成后可保存为 `.home3d`。旧版简化识别结果不支持原图家具编辑。安卓/iPhone 真机操作仍需实际设备确认。
+家具库和图纸共用 SVG 线稿，平面图表达家具类型与布置，具体外观以绑定的 3D 模型为准；无法确定物件类型的上传模型显示标明名称的「通用图例」。编辑和生成不重新调用 AI，2D 占地使用最终模型的实际尺寸。放弃导入不会更改当前方案，生成后可以整体撤销。草稿刷新后丢失；生成完成后可保存为 `.home3d`。旧版简化识别结果不支持原图家具编辑。
 
 - 手动添加、修改、锁定和旧版家具默认在「换一换」时保留；密度只更新未保护的自动装饰。房间尺寸调整只夹取现有家具位置，改房型保留家具及门窗；房间变化后自动规范门窗，断开的开口移除并提示。
 - 顶栏提供最多 50 步会话撤销/重做（Ctrl/⌘ Z、Ctrl/⌘ Shift Z 或 Ctrl Y），连续操作合并为一步；布局与户型原图一起恢复。完整工程导入的撤销还恢复投影和网格。上传文件/参考照片管理不入历史，删除上传模型清空历史。
@@ -437,7 +437,7 @@ AI 渲染会检查本次任务已完成的图片结果，图片就绪后结束�
 - 工程包不包含未用上传库、AI 历史、撤销栈或相机姿态；本地存储绑定浏览器源（含端口）。换浏览器、换电脑或清数据前先保存工程。
 - 关闭 AI 面板会继续当前页面中的渲染，顶栏显示任务状态；重新打开可查看或取消，刷新/关闭页面会中止请求。新历史保存当次输入、提示词、参考图及结果，旧记录仅显示结果，历史写入失败仍可下载图片。
 
-精确户型的原图放大、识别等待与核对均为原生顶层模态，提供关闭/放弃与 Esc；背景不会响应点击、键盘或相机操作，手机短屏也保留操作区。多边形和复式层信息可保存，但多图自动配准、自由墙节点绘制与 CAD/IFC 交换尚未实现。公开回归使用合成样例；姊妹项目的私有九图只发布去敏摘要，不作为本仓库真实重跑结果。详见[能力与验证边界](docs/precision-floorplan/README.md)。
+精确户型的原图放大、识别等待与核对均为原生顶层模态，提供关闭/放弃与 Esc；背景不会响应点击、键盘或相机操作。多边形和复式层信息可保存，但多图自动配准、自由墙节点绘制与 CAD/IFC 交换尚未实现。公开回归使用合成样例；姊妹项目的私有九图只发布去敏摘要，不作为本仓库真实重跑结果。详见[能力与验证边界](docs/precision-floorplan/README.md)。
 
 完整维护命令见上方 [Maintainer commands](#maintainer-commands)。日常使用 `npm run check`，启动 dev server 后运行 `npm run check:ui`；常规 AI 回归为模拟，不消耗额度。显式真实验证使用 `npm run smoke:ai:live -- --run`，执行一次识别和一次出图并消耗额度，不属于两个总门禁。`npm run smoke:pages` 独立检查静态子路径、资源和 AI 降级提示，不发布网站。
 
@@ -449,7 +449,7 @@ AI 渲染会检查本次任务已完成的图片结果，图片就绪后结束�
 
 打开「显示 Display → 墙面贴图」，上传 JPG、PNG 或 WebP（单张最大 10 MB），即可统一铺到普通墙、隔墙和识别户型的墙面。「纹理宽度（米）」默认 1 米，可设为 0.1–5 米，高度按图片比例计算。图片保留原色并接受卡通光照与阴影；门窗框、地板、天花板和家具不变。
 
-更换、移除和尺寸调整支持撤销/重做；移除后恢复原墙色。图片会缩至最长边 2048 像素、透明区域铺白并保存为 JPEG；无效文件或保存失败保留当前贴图。手机横屏时可上下滚动「显示」菜单。
+更换、移除和尺寸调整支持撤销/重做；移除后恢复原墙色。图片会缩至最长边 2048 像素、透明区域铺白并保存为 JPEG；无效文件或保存失败保留当前贴图。
 
 贴图存入 IndexedDB，刷新恢复当前选择；「保存工程」将图片嵌入 `.home3d`，可带到其他设备。「仅布局」JSON 不包含贴图，打开后使用其保存的墙色。旧工程默认纯色。撤销需要的旧图片保留在本机，撤销历史本身不跨刷新保存。
 
@@ -465,25 +465,25 @@ AI 渲染会检查本次任务已完成的图片结果，图片就绪后结束�
 
 ### 点击地面自由漫游
 
-顶栏点击「自由漫游 Walk」进入当前 3D 户型。电脑点击、手机轻点可见地面，镜头以 1.6 米视线高度平滑移动；拖动环顾，滚轮或按钮缩放，随时可停止。选择「前往房间」会寻找经过门洞的路线，无法到达时给出提示。
+顶栏点击「自由漫游 Walk」进入当前 3D 户型。点击可见地面，镜头以 1.6 米视线高度平滑移动；拖动环顾，滚轮或按钮缩放，随时可停止。选择「前往房间」会寻找经过门洞的路线，无法到达时给出提示。
 
 视角按无碰撞体积的点计算，取消原先约 40 厘米的通行宽度要求；路线仍避开实墙、家具、楼梯与挑空。门洞中心单独连接路线，避免窄门因网格错位而无法通过。门扇仅在漫游时隐藏为打开状态，不改工程。楼层通过选择器切换，不支持直接沿楼梯上下行走；家具之间的窄通道仍可能被网格保守判定不可通行。贴近墙面时可能看到相机近裁剪造成的局部缺面。退出恢复原编辑视角。此功能使用完整 3D 工程，不调用 AI，也不改变已有 `.home3d-tour` 全景文件的固定观看点。
 
-检查命令：`npm run smoke:walk`（路径与障碍）、`npm run smoke:walk:ui`（开发服务在线时检查点击、触摸、穿门和状态恢复）。安卓和 iPhone 的实际性能仍需真机验收。
+检查命令：`npm run smoke:walk`（路径与障碍）、`npm run smoke:walk:ui`（开发服务在线时检查点击、穿门和状态恢复）。
 
-手机漫游使用全屏布局，停止、缩放和退出按钮固定在底部，横屏将房间选择移到侧边。单指轻点移动、拖动环顾，双指捏合缩放；支持刘海与底部手势区域的安全边距。静止时暂停重复绘制，后台编辑器按需渲染，手机渲染像素比上限为 1.5，以降低绘制开销；退出恢复编辑器渲染。
+
 
 ### 多房间 360° 全景漫游
 
 1. 完成 3D 布置后，在顶栏点击「全景漫游 360°」。按楼层选择房间，在平面图上点击或拖动观看点；默认视线距地面 1.6 米，站立位置须避开家具、墙、门区、楼梯及挑空。
 2. 点击「生成全景」，逐房间生成 2048 × 1024 JPEG。直接渲染现有模型，不调用 AI；显示完整墙体和仅用于全景的简易平顶，不改变工程或撤销记录。平顶根据已有房间轮廓与层高生成，保留挑空，属于展示假设。为避免六面接缝，不采用编辑画面的屏幕空间 AO。
-3. 鼠标或单指拖动环视，使用缩放按钮或滚轮调整视野；也可聚焦全景后用方向键环视。房间列表可直接切换房间。
+3. 鼠标拖动环视，使用缩放按钮或滚轮调整视野；也可聚焦全景后用方向键环视。房间列表可直接切换房间。
 4. 点击「编辑热点」，在全景门口单击，再选择目标房间并「添加热点」。热点为单向连接，返回点需在另一个房间另加；编辑模式可删除热点。
 5. 「导出漫游」下载自包含 `.home3d-tour`，在另一台设备的本程序中「打开漫游」即可查看；「下载当前全景 JPG」导出当前房间图片。文件上限 100 MB，最多 100 个房间、每个房间 100 个热点。旧 `.home3d` 工程格式保持不变，打开漫游不会替换工程。
 
-漫游仅保留生成时的布置；修改家具需重新生成，重新生成成功会替换旧全景及热点。失败或取消保留上一次完整结果。关闭面板后可重新打开继续查看；刷新会丢失未导出的漫游。第一版不包含连续行走、双眼立体、头显、陀螺仪或公网托管；安卓/iPhone 真机性能仍需验收。
+漫游仅保留生成时的布置；修改家具需重新生成，重新生成成功会替换旧全景及热点。失败或取消保留上一次完整结果。关闭面板后可重新打开继续查看；刷新会丢失未导出的漫游。第一版不包含连续行走、双眼立体、头显、陀螺仪或公网托管。
 
-全景检查：`npm run smoke:panorama`（观看点与文件校验）、`npm run smoke:panorama:ui`（开发服务在线时检查方向、文件往返及桌面/手机模拟，全部 AI 请求均被拦截）。
+全景检查：`npm run smoke:panorama`（观看点与文件校验）、`npm run smoke:panorama:ui`（开发服务在线时检查方向、文件往返，全部 AI 请求均被拦截）。
 
 ### 不会 Git，也可以参与和提交 PR
 
@@ -507,6 +507,6 @@ OpenHome3D Companion 是本项目配套的 Codex 插件。它可以打开可视�
 
 ## Known limits · 已知限制
 
-Legacy template editing uses non-overlapping rectangles; combine rectangles for an L-shaped space. Precision imports retain polygons, independent walls and level metadata. Furniture cannot be dragged between rooms. If a room is smaller than a piece, the piece is centered without silently rescaling it. Only some generation rules avoid door zones; rerun Shuffle after opening edits. Interior walls do not participate in cutaway. AI recognition may miss objects or estimate dimensions incorrectly; calibrate the result in the editor. Image generation may slightly alter composition.
+Legacy template editing uses non-overlapping rectangles; combine rectangles for an L-shaped space. Precision imports retain polygons, independent walls and level metadata. Furniture cannot be dragged between rooms. Moving a piece into a room smaller than it centers the piece without silently rescaling it; a newly added piece that finds no free spot is scaled down to the largest size that fits, with a notice. Only some generation rules avoid door zones; rerun Shuffle after opening edits. Interior walls do not participate in cutaway. AI recognition may miss objects or estimate dimensions incorrectly; calibrate the result in the editor. Image generation may slightly alter composition.
 
-旧模板编辑使用不重叠矩形，L 形可用多个矩形拼接；精确导入保留多边形、独立墙体和楼层信息；家具不跨房间拖动，房间小于家具时只归中、不自动缩模。部分布局规则尚未避门，门窗编辑后需再次「换一换」才应用避让；内墙不参与剖切。识别结果需校准尺寸和漏报，效果图也可能略改构图。
+旧模板编辑使用不重叠矩形，L 形可用多个矩形拼接；精确导入保留多边形、独立墙体和楼层信息；家具不跨房间拖动。把已有家具移入比它小的房间时只归中、不自动缩模；新增家具找不到合法空位时按能放下的最大比例等比缩小并提示。部分布局规则尚未避门，门窗编辑后需再次「换一换」才应用避让；内墙不参与剖切。识别结果需校准尺寸和漏报，效果图也可能略改构图。

@@ -165,6 +165,8 @@ async function evalStore(page, fn) {
 
 async function closeAnyModal(page) {
   await page.evaluate(() => {
+    // a native add-size dialog sits above the model browser and keeps it inert
+    document.querySelector('dialog[data-modal]')?.close()
     // model browser / upload modal close button, then AI panel close button
     const btns = [...document.querySelectorAll('[data-modal] .modal-head .icon-btn')]
     btns[btns.length - 1]?.click()
@@ -327,6 +329,21 @@ const STATES = [
     },
   },
   {
+    id: 'S6b-modal-add-size',
+    async setup(page) {
+      await closeAnyModal(page)
+      await page.evaluate(() => {
+        ;[...document.querySelectorAll('.sidebar button')]
+          .find((b) => b.textContent.includes('添加家具'))
+          ?.click()
+      })
+      await page.waitForSelector('.mb-grid .card', { timeout: 20000 })
+      await page.click('.mb-grid .card')
+      await page.waitForSelector('dialog[data-modal] .plan-dialog-actions .btn-primary', { timeout: 5000 })
+      await sleep(400)
+    },
+  },
+  {
     id: 'S7-display-menu',
     async setup(page) {
       await closeAnyModal(page)
@@ -361,7 +378,9 @@ const STATES = [
       })
       await page.waitForSelector('.mb-grid .card', { timeout: 20000 })
       await sleep(600)
-      await page.click('.mb-grid .card') // picking a model toasts "已添加 — 拖拽放置"
+      await page.click('.mb-grid .card') // opens the add-size dialog
+      await page.waitForSelector('dialog[data-modal] .plan-dialog-actions .btn-primary', { timeout: 5000 })
+      await page.click('dialog[data-modal] .plan-dialog-actions .btn-primary') // adds and toasts "已添加 — 拖拽放置"
       await sleep(400)
     },
   },
