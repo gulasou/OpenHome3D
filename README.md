@@ -8,7 +8,7 @@
     · <a href="#community--pull-requests">Contribute</a>
     · <a href="#中文使用指南">中文</a>
   </p>
-  <p><sub>Open source · MIT · No OpenHome3D account · Optional AI via your own Codex CLI or DeepSeek API</sub></p>
+  <p><sub>Open source · MIT · No account required · Optional shared email accounts via Supabase Auth</sub></p>
 </div>
 
 ---
@@ -17,7 +17,7 @@ OpenHome3D is the open-source edition of **家居生成器 Cartoon (Home Generat
 
 The [online demo](https://yuyou-dev.github.io/OpenHome3D/) runs entirely in the browser. Install the project locally to unlock the new Codex AI workflow.
 
-Windows 桌面安装版：`npm run dist:win` 生成 `release/` 下的安装程序，双击安装后无需运行 npm。AI 配置和浏览器工程迁移见 [Windows 使用说明](docs/windows-desktop.md)。
+Windows 桌面安装版：`npm run dist:win` 生成 `release/` 下的安装程序，双击安装后无需运行 npm。AI 配置和浏览器工程迁移见 [Windows 使用说明](docs/windows-desktop.md)。网页版和桌面版可配置共用的 [在线邮箱账号](docs/email-account.md)；未配置时桌面版保留 [仅本机账号](docs/local-email-account.md)。
 
 ## ✨ AI milestone: floor plan in, finished room out
 
@@ -49,6 +49,8 @@ The image on the right is an example repaint from the scene on the left. Generat
 - **An AI-assisted concept image** — import a plan or repaint the designed room locally through Codex.
 
 ## Use OpenHome3D
+
+**邮箱账号 / Email accounts**：网页版与 Windows 桌面版支持可选的在线邮箱注册、验证码验证、密码登录及找回密码。需先配置同一 Supabase 项目与正式发信服务，见 [配置和使用说明](docs/email-account.md)。未配置时网页提示服务未配置，桌面仍可使用旧本机账号；登录不会同步工程或 AI 密钥。
 
 ### Try it now — no installation
 
@@ -146,9 +148,9 @@ DEEPSEEK_MODEL=deepseek-flash
 
 重启 `npm run dev`，在「整宅 Home → 识别模型」选择 **DeepSeek**，再点击「导入户型图」。沿用原有流程：识别 → 核对户型 → 编辑家具 → 生成 3D；跳过家具编辑时仍可直接导入。模型通过 [DeepSeek 官方图片接口](https://api-docs.deepseek.com/guides/vision/) 识别原图，需使用支持图片输入的模型；不是所有 DeepSeek 文本模型都支持看图。此识别方式无需安装或登录 Codex；AI 渲染可独立选择 Codex 或百炼。
 
-DeepSeek 识别在同一次请求内附带四张重叠局部图，整图最多保留 2400 像素长边，局部图明确标注在整图中的范围。模型描出门窗洞口两端，程序沿所属墙计算中心和宽度；明显偏离宿主墙或超出原图坐标基准的数据会拒绝导入，不自动换到最近墙上。提示词要求区分门扇/开启弧线与真实隔墙，保留通道开口和未标注的外凸空间。识别前可在「补充识别说明」填入已确认的阳台、飘窗、无门通道等信息；两种识别模型均接受说明。局部图增加输入图片用量，但不额外发起第二次识别；仍需在核对页确认实际位置，不能保证仅凭图片达到测绘精度。
+DeepSeek 识别在同一次请求内附带四张 62% 重叠局部图，整图最多保留 2400 像素长边，局部图明确标注在整图中的范围。模型描出门窗洞口两端，程序沿所属墙计算中心和宽度；明显偏离宿主墙或超出原图坐标基准的数据会拒绝导入，不自动换到最近墙上。提示词要求按墙体中心线描墙、房间多边形贴墙内皮，并按门洞缺口而非门扇/开启弧线取两端；门宽超出常见范围会在核对页提示，卧室/卫生间门扇若开向走廊会按相邻房间侧自动翻转到室内并标注。多个一致的尺寸标注会用于校正统一比例，冲突时维持原比例并保留警告。识别前可在「补充识别说明」填入已确认的阳台、飘窗、无门通道等信息；两种识别模型均接受说明。局部瓦片增加输入图片用量，但不额外发起第二次识别；仍需在核对页确认实际位置，不能保证仅凭图片达到测绘精度。
 
-密钥只供电脑服务端读取，不发到浏览器、不写入工程或日志，`.env.local` 不参与 Git 存档。户型图会发送到 DeepSeek，使用你的 API 账户额度。识别使用低强度思考、64,000 token 总输出预算及紧凑 JSON，避免默认高强度思考耗尽较小预算；实际用量按模型返回计费。支持取消、断开后中止、排队及 600 秒超时；缺密钥、余额不足、限流、返回数据不完整均会提示，失败不会覆盖当前工程，也不会自动切换模型重试。识别的尺寸和墙体仍须核对。离线回归：`npm run smoke:ai`、`npm run smoke:ai-flow`。
+密钥只供电脑服务端读取，不发到浏览器、不写入工程或日志，`.env.local` 不参与 Git 存档。户型图会发送到 DeepSeek，使用你的 API 账户额度。识别使用低强度思考、80,000 token 总输出预算及紧凑 JSON，避免默认高强度思考耗尽较小预算；实际用量按模型返回计费。支持取消、断开后中止、排队及 600 秒超时；缺密钥、余额不足、限流、返回数据不完整均会提示，失败不会覆盖当前工程，也不会自动切换模型重试。识别的尺寸和墙体仍须核对。离线回归：`npm run smoke:ai`、`npm run smoke:ai-flow`。
 
 ### 阿里百炼 AI 渲染（北京）
 
@@ -300,7 +302,7 @@ The in-app **家居生成器 Cartoon** brand remains intact in this open-source 
 
 ## 中文使用指南
 
-**OpenHome3D** 是「家居生成器 Cartoon」的开源版：一个可以在浏览器里搭整宅、改户型、摆家具的卡通风 3D 家装工具。在线 Demo 无需安装、没有账号体系；本地安装后，还可以通过你自己的 Codex CLI 使用 AI 户型识别和效果图重绘，不需要 API key。
+**OpenHome3D** 是「家居生成器 Cartoon」的开源版：一个可以在浏览器里搭整宅、改户型、摆家具的卡通风 3D 家装工具。在线 Demo 无需安装或登录；配置在线服务后可使用邮箱账号。本地安装后，还可以通过你自己的 Codex CLI 使用 AI 户型识别和效果图重绘，Codex 方式不需要 API key。
 
 ### ✨ 这次的重要里程碑：Codex AI
 

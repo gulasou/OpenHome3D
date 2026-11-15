@@ -6,6 +6,7 @@ import SelectionPanel from './SelectionPanel'
 import DesignVariants from './DesignVariants'
 import HomeTab from './HomeTab'
 import ProjectFiles from './ProjectFiles'
+import AccountMenu from './AccountMenu'
 import { GhostButton, NumberInput, PrimaryButton, Section, SegmentedTabs, Slider } from './components'
 
 const PLAN_TABS: { value: PlanTab; label: string }[] = [
@@ -170,6 +171,8 @@ export default function Sidebar() {
             <GhostButton onClick={() => openModal({ kind: 'add' })}>+ 添加家具 Add furniture</GhostButton>
           </div>
         </Section>
+
+        <AccountMenu />
 
         <ProjectFiles />
 

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, safeStorage, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,7 +22,12 @@ else {
   void app.whenReady().then(async () => {
     const appRoot = dirname(dirname(fileURLToPath(import.meta.url)))
     const publicRoot = join(appRoot, app.isPackaged ? 'dist' : 'dist-desktop')
-    local = await startDesktopServer({ root: publicRoot, dataDir: app.getPath('userData') })
+    const encryptor = safeStorage.isEncryptionAvailable() ? {
+      encrypt: value => safeStorage.encryptString(value).toString('base64'),
+      decrypt: value => safeStorage.decryptString(Buffer.from(value, 'base64')),
+    } : null
+    local = await startDesktopServer({ root: publicRoot, dataDir: app.getPath('userData'), encryptor,
+      cloudSdkFile: join(appRoot, app.isPackaged ? 'desktop/cloud-auth-sdk.mjs' : '.local/cloud-auth/cloud-auth-sdk.mjs') })
     window = new BrowserWindow({ title: 'OpenHome3D', width: 1440, height: 960, minWidth: 900, minHeight: 600,
       show: false, backgroundColor: '#fbf3e4', icon: join(publicRoot, 'brand/icon-512.png'),
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true } })

@@ -90,6 +90,9 @@ IndexedDB 键约定：
 - 弹窗根节点带 `data-modal`，3D 和编辑历史快捷键据此忽略输入。输入控件保留原生文本编辑快捷键。
 - 侧栏为「方案 Plan」（整宅 Home / 房间 Room）与「家具 Furniture」两个可折叠 Section；RoomTab 定义在 `src/ui/Sidebar.tsx`。显示开关在 TopBar 下拉，工程保存/打开与轻量布局导出、GitHub 仓库和反馈入口在侧栏底部，网格和种子在状态栏；种子不设输入框，store 的 setSeed 供脚本调用。
 - 侧栏可手动折叠/展开，桌面侧栏滚动条有意隐藏，不加回。本项目只做电脑端：不提供手机访问模式、移动端媒体查询或手机布局，不要重新引入 `dev:mobile`、手机登录/HTTPS 访问、PWA 主屏幕安装或触屏专用布局。
+- 本机邮箱账号仅 Windows 桌面版：`desktop/auth.mjs` 在 userData 写 `accounts.json`（scrypt 密码哈希、会话哈希）和 `auth.bin`（Electron `safeStorage` 加密的记住登录 token）；`desktop/server.mjs` 的 `/api/auth/*` 复用桌面 cookie/Host/Origin 校验，响应只含 profile。渲染层只在 `import.meta.env.MODE === 'desktop'` 渲染 `AccountMenu`，token/密码哈希不得进入渲染进程、localStorage、工程包或日志；未登录必须保持完整编辑，GitHub Pages/浏览器版无账号入口。不要扩展成云同步、邮箱验证或找回密码，除非另行设计在线服务。回归：`npm run smoke:desktop`（含账号存储/接口）与 `smoke:desktop:ui`（打包界面）。
+
+- 上述本机账号约定仅适用于未配置在线服务的桌面兼容模式。用户已批准的在线邮箱方案使用 Supabase Auth：两端可选登录、邮箱验证码与找回密码；公开 `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` 在构建前校验，禁止嵌入管理员密钥。网页使用 SDK 会话存储，桌面由本地服务调用 SDK，仅返回 profile，云端会话加密写 `cloud-auth.bin`，不碰旧账号文件。恢复密码使用独立临时会话。配置云端后不可因网络错误回退本机账号；工程、AI 密钥及历史不随账号同步。常规 `smoke:auth` / `smoke:auth:ui` 必须模拟服务，不发送真实邮件。
 
 ## 本机 AI 中间件
 
@@ -110,6 +113,7 @@ IndexedDB 键约定：
 
 - 专业模式以 `home.architecture` 为权威结构；`home.rooms` 的 AABB 仅兼容选择与家具局部坐标，不得据此造墙/补地板、计算净面积或执行旧矩形吸附修复。
 - `scripts/plan-schema.mjs` 是识别 schema/prompt 的唯一来源。wire v2 在完整原图像素坐标描图，`source.scale` 为米/像素，`importArchitecture` 一次转换成米制 v1；墙/洞高度、层标高与楼梯升高使用米。不得修改原始模型响应或依据其反写真值。
+- DeepSeek 视觉接口会把每张输入压到约 1300×1300；`planDetailImages` 用 4 张 62% 重叠局部图保留门洞上下文（局部瓦片过多会让模型混用坐标、漏房间，2026-11 曾回退）。`plan-opening-evidence.mjs` 的 `calibratedPlan` 只在至少两条一致尺寸标注（离散 ≤4%）且变化 ≤20% 时重算 `source.scale`；门宽超出常见范围只写 warning，不改几何；`normalizeDoorSwings` 仅在门两侧一侧为卧室/卫生间、另一侧为可通行空间时把开向翻到房间侧，两侧同类空间或室外不进不翻。
 - 独立墙中心线/厚度、门窗 `wallId` 宿主、空间多边形、楼层、挑空与多跑楼梯共用 `architectureGeometry` 的几何计算；渲染、家具可用区、工程校验不可各自另算一套。
 - 专业结构编辑走 `setArchitecture`，保留原图和历史；工程导入在 IDB 写入前校验建筑几何与家具。两种工程格式均保留专业结构与合法家具缩放；完整 `.home3d` 另保留原图与引用资源。
 - 统一比例校准同时缩放梯段平面与家具，保留竖向高度并更新尺寸冲突；不分轴拉伸图纸。`ledge` 不生成普通地板或家具；未知构件/高度保留提示。

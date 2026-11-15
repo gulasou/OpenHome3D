@@ -1,6 +1,8 @@
 /** Verify built Pages assets and AI degradation without a dev API or mocked requests. */
 import assert from 'node:assert/strict'
 import { randomInt } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { preview } from 'vite'
 import { launchBrowser } from './lib/browser.mjs'
 
@@ -21,10 +23,12 @@ try {
   await page.waitForSelector('.ai-panel')
   assert.ok(await page.$eval('.ai-panel', el => el.textContent.includes('本机')))
   assert.equal(await page.$eval('.ai-panel .btn-primary', el => el.disabled), true)
-  await page.screenshot({ path: '/tmp/openhome3d-pages-ai.png' })
+  assert.ok(await page.$('.account-toggle'), 'Pages exposes the optional online account entry')
+  mkdirSync(resolve('.local/pages-check'), { recursive: true })
+  await page.screenshot({ path: resolve('.local/pages-check/ai.png') })
   assert.ok(requests.some(path => path.startsWith('/OpenHome3D/models/')))
   assert.ok(requests.some(path => path.startsWith('/OpenHome3D/brand/')))
-  assert.ok(!requests.some(path => path.startsWith('/models/') || path.startsWith('/brand/') || path.includes('/api/ai/')))
+  assert.ok(!requests.some(path => path.startsWith('/models/') || path.startsWith('/brand/') || path.includes('/api/ai/') || path.includes('/api/auth/')))
   assert.deepEqual(errors, [])
   console.log('Pages OK: subpath assets, loaded scene, local-only AI message, disabled render, no API requests/errors')
 } finally {

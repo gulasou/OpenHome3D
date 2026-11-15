@@ -13,10 +13,11 @@ writeFileSync(`${target}/package.json`, JSON.stringify({ name: pkg.name, product
   version: pkg.version, type: 'module', main: 'desktop/main.mjs', description: pkg.description,
   author: 'OpenHome3D contributors', license: pkg.license }, null, 2))
 cpSync('dist-desktop', `${target}/dist`, { recursive: true })
-for (const file of ['main.mjs', 'server.mjs']) {
+for (const file of ['main.mjs', 'server.mjs', 'auth.mjs', 'cloud-auth.mjs']) {
   mkdirSync(`${target}/desktop`, { recursive: true })
   cpSync(`desktop/${file}`, `${target}/desktop/${file}`)
 }
+cpSync('.local/cloud-auth/cloud-auth-sdk.mjs', `${target}/desktop/cloud-auth-sdk.mjs`)
 mkdirSync(`${target}/scripts`, { recursive: true })
 for (const file of ['ai-api.mjs', 'ai-config.mjs', 'codex-command.mjs', 'deepseek.mjs', 'wan.mjs', 'plan-schema.mjs', 'plan-opening-evidence.mjs']) {
   cpSync(`scripts/${file}`, `${target}/scripts/${file}`)

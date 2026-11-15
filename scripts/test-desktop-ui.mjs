@@ -57,6 +57,10 @@ async function close() {
     await exit
   } finally { clearTimeout(fallback) }
 }
+async function openAccount(page) {
+  await page.evaluate(() => document.querySelector('.account-toggle').click())
+  await page.waitForSelector('dialog[data-modal]')
+}
 try {
   let page = await open()
   const errors = []
@@ -106,6 +110,34 @@ try {
   page = await open()
   assert.equal(page.url(), originalUrl, 'desktop origin remains stable after restart')
   assert.equal(await page.evaluate(() => localStorage.getItem('openhome3d')), stored, 'project state survives restart')
+
+  // Optional local email account: register, restart, and delete through the real UI.
+  await openAccount(page)
+  await page.evaluate(() => document.querySelectorAll('[role=tab]')[1].click())
+  await page.waitForFunction(() => document.querySelectorAll('dialog input[type=password]').length === 2)
+  const accountInputs = await page.$$('dialog input')
+  await accountInputs[0].type('desktop-smoke@example.com')
+  const accountPasswords = await page.$$('dialog input[type=password]')
+  await accountPasswords[0].type('correct horse battery')
+  await accountPasswords[1].type('correct horse battery')
+  const nicknameInput = await page.$('dialog input:not([type])')
+  assert.ok(nicknameInput, 'registration exposes an optional nickname field')
+  await nicknameInput.type('SmokeUser')
+  await page.evaluate(() => document.querySelector('dialog .btn-primary').click())
+  await page.waitForFunction(() => document.querySelector('.account-toggle strong')?.textContent.includes('SmokeUser'))
+  await page.evaluate(() => document.querySelector('dialog .btn-primary').click())
+  await page.reload({ waitUntil: 'networkidle0' })
+  await page.waitForSelector('.loading-veil', { hidden: true, timeout: 45000 })
+  await page.waitForFunction(() => document.querySelector('.account-toggle strong')?.textContent.includes('SmokeUser'))
+  assert.equal((await page.evaluate(() => fetch('/api/auth/status').then(r => r.json()))).user.email, 'desktop-smoke@example.com')
+  await openAccount(page)
+  await page.evaluate(() => document.querySelectorAll('dialog .btn-ghost')[1].click())
+  await page.waitForSelector('dialog input[type=password]')
+  await page.type('dialog input[type=password]', 'correct horse battery')
+  await page.evaluate(() => document.querySelector('dialog .btn-primary').click())
+  await page.waitForFunction(() => !document.querySelector('.account-toggle strong')?.textContent.includes('SmokeUser'))
+  await page.screenshot({ path: join(evidence, 'desktop-account.png') })
+
   assert.deepEqual(errors, [])
   const events = readFileSync(join(dataDir, 'events.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse)
   assert.ok(events.some(e => e.type === 'version'))
@@ -113,5 +145,8 @@ try {
   assert.ok(!events.some(e => e.type === 'exec'), 'smoke check must not request real generation')
   console.log('Packaged desktop OK: loaded 3D models, sandbox, AI status/controls, project save/open confirmation, stable origin and restart persistence; no real AI calls.')
 } finally {
-  if (child?.exitCode === null && child?.signalCode === null) await close()
+  if (child?.exitCode === null && child?.signalCode === null) {
+    if (browser) await close()
+    else child.kill()
+  }
 }

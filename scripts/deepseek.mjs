@@ -1,5 +1,5 @@
 import { DEEPSEEK_PLAN_SCHEMA, DEEPSEEK_PLAN_EXAMPLE, UNDERSTAND_PROMPT, DETAIL_TRACE_PROMPT } from './plan-schema.mjs'
-import { measuredOpenings } from './plan-opening-evidence.mjs'
+import { measuredOpenings, calibratedPlan, normalizeDoorSwings } from './plan-opening-evidence.mjs'
 
 /** JSON mode guarantees JSON syntax; the application's wire schema still needs checking. */
 function matchesSchema(value, schema) {
@@ -76,5 +76,5 @@ export async function recognizeDeepSeek(image, { apiKey, model }, signal, { deta
   if (imageSize && (plan.source.width !== imageSize[0] || plan.source.height !== imageSize[1])) {
     throw new Error('DeepSeek 返回的坐标基准与原图尺寸不一致，请重新识别')
   }
-  return measuredOpenings(plan)
+  return normalizeDoorSwings(measuredOpenings(calibratedPlan(plan)))
 }

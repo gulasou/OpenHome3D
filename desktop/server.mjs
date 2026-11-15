@@ -4,12 +4,40 @@ import { stat } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { extname, join, resolve, sep } from 'node:path'
 import { parseEnv } from 'node:util'
+import { pathToFileURL } from 'node:url'
 import { aiApi } from '../scripts/ai-api.mjs'
+import { AuthError, createLocalAuth } from './auth.mjs'
+import { desktopAccountStorage } from './cloud-auth.mjs'
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png',
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml',
   '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.wasm': 'application/wasm' }
+
+const AUTH_BODY_LIMIT = 4 * 1024
+function sendJson(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+  res.end(JSON.stringify(body))
+}
+function readJsonBody(req) {
+  return new Promise((accept, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', chunk => {
+      size += chunk.length
+      if (size > AUTH_BODY_LIMIT) { reject(new AuthError('请求内容过大 / Request too large', 413, 'too-large')); req.destroy(); return }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      try {
+        const value = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid body')
+        accept(value)
+      } catch { reject(new AuthError('请求格式无效 / Invalid request body', 400, 'invalid-body')) }
+    })
+    req.on('error', reject)
+  })
+}
 
 export const CONFIG_TEMPLATE = `# OpenHome3D 桌面版 AI 配置；保存后重新打开 AI 面板即可生效。
 # 密钥仅保存在本机，不会发送给其他用户或打包进安装包。
@@ -21,9 +49,25 @@ HOME3D_CODEX_BIN=
 `
 
 /** A private loopback server; the session cookie is installed by Electron only. */
-export async function startDesktopServer({ root, dataDir, apiFactory = aiApi }) {
+export async function startDesktopServer({ root, dataDir, apiFactory = aiApi, encryptor = null, authFactory = null,
+  cloudConfig, cloudSdkFile = join(root, '..', '.local', 'cloud-auth', 'cloud-auth-sdk.mjs') }) {
   const baseEnv = { ...process.env }
   mkdirSync(dataDir, { recursive: true })
+  let auth, cloudMode = false
+  let authUnavailable = null
+  try {
+    const configPath = join(root, 'account-config.json')
+    const config = cloudConfig ?? (existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) : {})
+    cloudMode = !!(config.url || config.key)
+    if (authFactory) auth = await authFactory({ dataDir, encryptor })
+    else if (cloudMode) {
+      const { createCloudAccount } = await import(pathToFileURL(cloudSdkFile).href)
+      auth = createCloudAccount(config, await desktopAccountStorage(dataDir, encryptor))
+    } else auth = createLocalAuth({ dataDir, encryptor })
+    // A saved cloud session may refresh over a slow/offline network; never delay the editor window.
+    if (cloudMode) void auth.init().catch(() => {})
+    else await auth.init()
+  } catch { authUnavailable = true }
   const configFile = join(dataDir, 'ai.env')
   if (!existsSync(configFile)) writeFileSync(configFile, CONFIG_TEMPLATE, { mode: 0o600 })
   const portFile = join(dataDir, 'port.json')
@@ -32,11 +76,39 @@ export async function startDesktopServer({ root, dataDir, apiFactory = aiApi }) 
   const cookie = `home3d_desktop=${randomBytes(32).toString('hex')}`
   const publicRoot = resolve(root)
   let origin
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const fail = (status) => { res.writeHead(status, { 'Cache-Control': 'no-store' }); res.end() }
     if (req.headers.host !== new URL(origin).host) return fail(403)
     let pathname
     try { pathname = decodeURIComponent(new URL(req.url, origin).pathname) } catch { return fail(400) }
+    if (pathname.startsWith('/api/auth/')) {
+      if (!(req.headers.cookie || '').split(/;\s*/).includes(cookie)) return fail(401)
+      if ((req.headers.origin && req.headers.origin !== origin) || req.headers['sec-fetch-site'] === 'cross-site') return fail(403)
+      if (['POST', 'PATCH', 'DELETE'].includes(req.method) && !req.headers['content-type']?.startsWith('application/json')) return fail(415)
+      if (authUnavailable) return sendJson(res, 503, { ok: false, code: 'unavailable', error: '账号服务不可用，请检查配置；仍可正常编辑' })
+      try {
+        if (req.method === 'GET' && pathname === '/api/auth/status') return sendJson(res, 200, { ok: true, ...await auth.status() })
+        if (req.method === 'POST' && pathname === '/api/auth/register') {
+          const result = await auth.register(await readJsonBody(req))
+          return sendJson(res, 200, { ok: true, ...(cloudMode ? result : { user: result }) })
+        }
+        if (req.method === 'POST' && pathname === '/api/auth/login') return sendJson(res, 200, { ok: true, user: await auth.login(await readJsonBody(req)) })
+        if (req.method === 'POST' && pathname === '/api/auth/logout') { await auth.logout(); return sendJson(res, 200, { ok: true }) }
+        if (req.method === 'PATCH' && pathname === '/api/auth/profile') return sendJson(res, 200, { ok: true, user: await auth.updateNickname(await readJsonBody(req)) })
+        if (cloudMode && req.method === 'POST') {
+          const body = await readJsonBody(req)
+          if (pathname === '/api/auth/verify') return sendJson(res, 200, { ok: true, user: await auth.verify(body) })
+          const operations = { '/api/auth/resend': 'resend', '/api/auth/recovery': 'recover', '/api/auth/recovery/verify': 'verifyRecovery',
+            '/api/auth/password': 'resetPassword', '/api/auth/recovery/cancel': 'cancelRecovery' }
+          if (operations[pathname]) { await auth[operations[pathname]](body); return sendJson(res, 200, { ok: true }) }
+        }
+        if (!cloudMode && req.method === 'DELETE' && pathname === '/api/auth/account') { await auth.deleteAccount(await readJsonBody(req)); return sendJson(res, 200, { ok: true }) }
+        return sendJson(res, 405, { ok: false, code: 'method', error: '不支持的账号操作 / Unsupported account action' })
+      } catch (error) {
+        if (error instanceof AuthError || (cloudMode && error.name === 'AccountError')) return sendJson(res, error.status, { ok: false, code: error.code, error: error.message })
+        return sendJson(res, 500, { ok: false, code: 'error', error: '账号操作失败 / Account operation failed' })
+      }
+    }
     if (pathname.startsWith('/api/')) {
       if (!(req.headers.cookie || '').split(/;\s*/).includes(cookie)) return fail(401)
       if ((req.headers.origin && req.headers.origin !== origin) || req.headers['sec-fetch-site'] === 'cross-site') return fail(403)
@@ -77,6 +149,7 @@ export async function startDesktopServer({ root, dataDir, apiFactory = aiApi }) 
   writeFileSync(portFile, JSON.stringify({ port: server.address().port }))
   return { origin, cookie, configFile,
     async close() {
+      auth?.close?.()
       // Disconnecting the renderer also aborts its active AI request.
       server.closeAllConnections()
       await new Promise(accept => server.close(accept))
