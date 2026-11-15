@@ -7,7 +7,9 @@ import { useUI } from './uiStore'
 import { HOME_TEMPLATES } from '../gen/templates'
 import { ROOM_TYPES, getRoomType } from '../gen/roomTypes'
 import { planJsonToHome, type ImportReport } from '../gen/importPlan'
-import { aiStatus, cancelAiTask, downscaleImageToPng, understandPlan, planDetailImages, LOCAL_AI_ENABLED, type PlanDetailImage } from '../lib/ai'
+import { aiStatus, cancelAiTask, downscaleImageToPng, understandPlan, planDetailImages, LOCAL_AI_ENABLED, REMOTE_AI_ENABLED, type PlanDetailImage } from '../lib/ai'
+import RemoteAiControls from './RemoteAiControls'
+import { useRemoteProgress } from '../lib/remoteAiClient'
 import { requestView } from '../three/runtime'
 import {
   roomById,
@@ -113,6 +115,7 @@ function ImportRow() {
   const detailsRef = useRef<PlanDetailImage[]>([])
   const startRef = useRef(0) // running: our start; queued: other task's busySince
   const [phase, setPhase] = useState<'idle' | 'running' | 'queued'>('idle')
+  const remoteProgress = useRemoteProgress(s => s.understand)
   const [provider, setProvider] = useState<'codex' | 'deepseek'>('codex')
   const [notes, setNotes] = useState('')
   const [elapsed, setElapsed] = useState(0)
@@ -287,11 +290,12 @@ function ImportRow() {
       <input ref={fileRef} type="file" accept="image/png,image/jpeg" style={{ display: 'none' }}
         onChange={(e) => void onFile(e.target.files?.[0])}/>
       {!LOCAL_AI_ENABLED && <p className="caption">本机运行 npm run dev 后可使用 AI 识别。<br />AI import is available in the local dev server.</p>}
+      <RemoteAiControls kind="understand" />
       <label className="caption">识别模型 Recognition model
         <select className="input" aria-label="户型识别模型" value={provider} disabled={!LOCAL_AI_ENABLED || phase !== 'idle' || !!pending}
           onChange={e => setProvider(e.target.value as 'codex' | 'deepseek')}>
           <option value="codex">Codex</option>
-          <option value="deepseek">DeepSeek</option>
+          <option value="deepseek" disabled={REMOTE_AI_ENABLED}>DeepSeek</option>
         </select>
       </label>
       {provider === 'deepseek' && <p className="caption">户型图将发送至 DeepSeek 识别，使用你配置的 API 账户。</p>}
@@ -312,6 +316,7 @@ function ImportRow() {
         <div className="plan-recognition" aria-busy="true">
           <span className="plan-recognition-spinner" aria-hidden="true"/>
           <p role="status">{phase==='queued'?'排队中 Queued…':`${provider === 'deepseek' ? 'DeepSeek · ' : ''}正在识别户型 Recognizing…`}</p>
+          {REMOTE_AI_ENABLED && remoteProgress && <p role="status">{remoteProgress}</p>}
           <p className="plan-recognition-time">{phase==='queued'?'上一任务已运行':'已等待'} {elapsed} 秒</p>
           <p className="caption">{phase==='queued'?'正在等待上一 AI 任务结束，随后自动识别。Waiting for the previous task.':'正在读取墙线、门窗和空间位置，复杂户型可能需要几分钟。Reading walls, openings and rooms; complex plans can take several minutes.'}</p>
           <p className="caption">请在此等待，完成后自动进入原图与解析核对。可随时放弃，当前方案保持不变。Review opens automatically when ready. Cancel to keep your current plan.</p>

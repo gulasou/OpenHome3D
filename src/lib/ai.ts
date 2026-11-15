@@ -4,8 +4,11 @@
  */
 import { del, delMany, get, keys, set, setMany } from 'idb-keyval'
 import type { FurnitureInstance } from '../models/registry'
+import { REMOTE_AI_ENABLED } from './auth'
+import { remoteStatus, runRemoteAi, cancelRemoteAi } from './remoteAiClient'
+export { REMOTE_AI_ENABLED } from './auth'
 
-export const LOCAL_AI_ENABLED = import.meta.env.DEV || import.meta.env.MODE === 'desktop'
+export const LOCAL_AI_ENABLED = REMOTE_AI_ENABLED || import.meta.env.DEV || import.meta.env.MODE === 'desktop'
 
 export interface AiStatus {
   ok: boolean
@@ -65,6 +68,7 @@ export interface UnderstandError {
 export async function aiStatus(): Promise<AiStatus | null> {
   // Static previews and Pages have no local middleware; desktop bundles do.
   if (!LOCAL_AI_ENABLED) return null
+  if (REMOTE_AI_ENABLED) return remoteStatus()
   try {
     const r = await fetch('/api/ai/status', { cache: 'no-store' })
     return (await r.json()) as AiStatus
@@ -83,6 +87,10 @@ export async function aiRender(opts: {
   signal?: AbortSignal
 }): Promise<AiRenderResult | AiRenderError> {
   try {
+    if (REMOTE_AI_ENABLED) {
+      if (opts.provider === 'wan' || opts.recoveryId) throw new Error('远程首版仅提供 Codex 渲染')
+      return await runRemoteAi('render', { prompt: opts.prompt, image: opts.image, images: opts.images ?? [], aspect: opts.aspect, provider: 'codex' }, opts.signal) as AiRenderResult | AiRenderError
+    }
     const r = await fetch(opts.recoveryId ? '/api/ai/render/recover' : '/api/ai/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -117,6 +125,10 @@ export async function understandPlan(
   options: { details?: PlanDetailImage[]; notes?: string } = {},
 ): Promise<UnderstandResult | UnderstandError> {
   try {
+    if (REMOTE_AI_ENABLED) {
+      if (provider !== 'codex') throw new Error('远程首版仅提供 Codex 识图')
+      return await runRemoteAi('understand', { image: imageDataURL, provider, ...options }, signal) as UnderstandResult | UnderstandError
+    }
     const r = await fetch('/api/ai/understand', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -138,6 +150,7 @@ export async function understandPlan(
  */
 export async function cancelAiTask(kind: 'understand' | 'render'): Promise<boolean> {
   try {
+    if (REMOTE_AI_ENABLED) return await cancelRemoteAi(kind)
     const r = await fetch(`/api/ai/${kind}/cancel`, { method: 'POST' })
     const j = (await r.json()) as { ok?: boolean; cancelled?: boolean }
     return !!j?.cancelled

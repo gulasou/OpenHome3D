@@ -37,7 +37,7 @@
     "smoke:editor": "node scripts/test-editor-state.mjs && tsx scripts/test-model-search.ts && tsx scripts/test-plan-symbols.tsx && tsx scripts/test-camera-fit.ts && node scripts/test-runtime.mjs && node scripts/test-editing-invariants.mjs && node scripts/test-furniture-alignment.mjs",
     "smoke:interactions": "node scripts/test-interactions.mjs && node scripts/test-furniture-alignment-ui.mjs && node scripts/test-idle-rendering.mjs",
     "smoke:ai": "node --test scripts/test-ai-api.mjs scripts/test-plan-opening-evidence.mjs",
-    "check": "npm run build && npm run smoke && npm run smoke:editor && npm run smoke:ai && npm run smoke:architecture && npm run smoke:finishes && npm run smoke:desktop && npm run smoke:auth && npm run smoke:cloud-projects",
+    "check": "npm run build && npm run smoke && npm run smoke:editor && npm run smoke:ai && npm run smoke:architecture && npm run smoke:finishes && npm run smoke:desktop && npm run smoke:auth && npm run smoke:cloud-projects && npm run smoke:remote-ai",
     "smoke:ai-flow": "node scripts/test-ai-flow.mjs",
     "smoke:project": "node scripts/test-project-package.mjs",
     "check:ui": "npm run smoke:ui && npm run smoke:interactions && npm run smoke:project && npm run smoke:ai-flow && npm run audit:ui && npm run smoke:precision:ui && npm run smoke:plan-furniture:ui && npm run smoke:finishes:ui && npm run smoke:auth:ui",
@@ -67,7 +67,11 @@
     "smoke:desktop:ui": "node scripts/test-desktop-ui.mjs",
     "smoke:auth": "node scripts/build-cloud-auth.mjs && node --test scripts/test-cloud-auth.mjs",
     "smoke:auth:ui": "node scripts/build-cloud-auth.mjs && node scripts/test-cloud-auth-ui.mjs",
-    "smoke:cloud-projects": "node scripts/build-cloud-auth.mjs && node --test scripts/test-cloud-projects.mjs scripts/test-cloud-project-sql.mjs"
+    "smoke:cloud-projects": "node scripts/build-cloud-auth.mjs && node --test scripts/test-cloud-projects.mjs scripts/test-cloud-project-sql.mjs",
+    "ai:worker": "node scripts/remote-ai-worker.mjs",
+    "smoke:remote-ai": "node scripts/build-cloud-auth.mjs && node --test scripts/test-remote-ai.mjs",
+    "smoke:remote-ai:ui": "node scripts/build-cloud-auth.mjs && node scripts/test-remote-ai-ui.mjs",
+    "dist:win:client": "node scripts/package-remote-client.mjs"
   },
   "dependencies": {
     "@react-three/drei": "10.7.7",

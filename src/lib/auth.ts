@@ -2,6 +2,7 @@ import type { createCloudAccount } from './cloudAuth'
 import type { CloudProject } from './cloudProjects'
 
 export const DESKTOP_ACCOUNT = import.meta.env.MODE === 'desktop'
+export const REMOTE_AI_ENABLED = import.meta.env.VITE_REMOTE_AI === 'true'
 const config = { url: String(import.meta.env.VITE_SUPABASE_URL ?? '').trim(), key: String(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '').trim() }
 export const CLOUD_ACCOUNT = !!(config.url || config.key)
 let cloud: Promise<ReturnType<typeof createCloudAccount>> | undefined
@@ -113,6 +114,13 @@ export async function cancelRecovery() {
 }
 
 type ProjectOperations = ReturnType<typeof createCloudAccount>['projects']
+type RemoteOperations = ReturnType<typeof createCloudAccount>['remoteAi']
+export async function remoteAiRequest<K extends keyof RemoteOperations>(operation: K, input: Parameters<RemoteOperations[K]>[0]): Promise<Awaited<ReturnType<RemoteOperations[K]>>> {
+  if (!CLOUD_ACCOUNT) throw new Error('远程 AI 尚未配置在线账号')
+  if (DESKTOP_ACCOUNT) return (await request(`/api/remote-ai/${operation}`, { method: 'POST', body: JSON.stringify(input) })).result as Awaited<ReturnType<RemoteOperations[K]>>
+  const action = (await browserCloud()).remoteAi[operation] as (input: unknown) => ReturnType<RemoteOperations[K]>
+  return await action(input) as Awaited<ReturnType<RemoteOperations[K]>>
+}
 async function projectRequest<T>(operation: string, input: unknown): Promise<T> {
   if (!CLOUD_ACCOUNT) throw new Error('请先配置并登录在线邮箱账号，本机账号不支持云端工程')
   return (await request(`/api/projects/${operation}`, { method: 'POST', body: JSON.stringify(input) })).result as T

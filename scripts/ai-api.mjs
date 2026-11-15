@@ -137,10 +137,17 @@ function runCodex(args, timeoutMs) {
     }
     try {
       const command = codexCommand()
-      child = spawn(command.file, [...command.args, ...args], {
+      const childEnv = { ...process.env }
+      const remoteOptions = process.env.HOME3D_REMOTE_WORKER === '1'
+        ? ['-a', 'never', '-c', 'features.shell_tool=false', '-c', 'features.unified_exec=false', '-c', 'features.js_repl=false', '-c', 'features.apps=false', '-c', 'web_search="disabled"'] : []
+      if (remoteOptions.length) {
+        delete childEnv.SUPABASE_SERVICE_ROLE_KEY
+        delete childEnv.SUPABASE_SECRET_KEY
+      }
+      child = spawn(command.file, [...command.args, ...remoteOptions, ...args], {
         stdio: ['ignore', 'pipe', 'pipe'],
         // Only CLI children run Electron as Node; renderer/GPU children must not.
-        env: process.versions.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env,
+        env: process.versions.electron ? { ...childEnv, ELECTRON_RUN_AS_NODE: '1' } : childEnv,
         detached: process.platform !== 'win32',
         windowsHide: true,
       })

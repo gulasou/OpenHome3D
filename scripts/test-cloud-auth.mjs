@@ -114,6 +114,20 @@ test('mail failures preserve a safe error code and status without exposing SMTP 
   } finally { account.close() }
 })
 
+test('device network failures are identified without blaming SMTP or leaking transport details', async () => {
+  const account = createCloudAccount(config, memory(), async () => { throw new TypeError('private proxy detail') })
+  try {
+    for (const operation of [() => account.register({ email, password }), () => account.resend({ email }), () => account.recover({ email })]) {
+      await assert.rejects(operation(), error => {
+        assert.equal(error.code, 'network_error'); assert.equal(error.status, 503)
+        assert.match(error.message, /无法连接账号服务/)
+        assert.doesNotMatch(error.message, /SMTP|private proxy detail/)
+        return true
+      })
+    }
+  } finally { account.close() }
+})
+
 test('email confirmation cannot be silently disabled in the hosted service', async () => {
   const service = accountService(); service.setInstantConfirm(true)
   const account = createCloudAccount(config, memory(), service.fetch)

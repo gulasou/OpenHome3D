@@ -54,6 +54,8 @@ The image on the right is an example repaint from the scene on the left. Generat
 
 **云端工程 / Cloud projects**：登录后可手动保存完整工程、跨设备打开、重命名和删除，保留上传模型、贴图与全部装修方案。需先在 Supabase SQL Editor 执行 [初始化 SQL](docs/cloud-projects.sql)，详见 [使用说明](docs/cloud-projects.md)。文件私有且按账号隔离，单个工程上限 50 MB；本地保存继续可用，AI 密钥和渲染历史不上传。
 
+**远程 AI 客户端 / Remote AI**：`npm run dist:win:client` 构建安装后登录即可提交任务的专用客户端。管理员运行 `npm run ai:worker`，通过 Supabase 私有队列接收 Codex 识图和渲染任务，不需开放本机端口；普通安装版继续使用本机 AI。初始化、执行端登录、用量限制和验证见 [远程 AI 说明](docs/remote-ai.md)。
+
 ### Try it now — no installation
 
 Open the [live browser demo](https://yuyou-dev.github.io/OpenHome3D/). It includes the complete manual designer; local AI features are intentionally unavailable on the static site.

@@ -6,6 +6,7 @@ import { useAiStatus } from '../../lib/useAiStatus'
 import { captureFittedScreenshot, captureScreenshot, captureUnbiasedScreenshot } from '../../three/runtime'
 import { useUI } from '../uiStore'
 import { GhostButton, IconButton, PrimaryButton } from '../components'
+import RemoteAiControls from '../RemoteAiControls'
 import {
   collectReferencePhotos,
   historyImage,
@@ -15,6 +16,7 @@ import {
   nearestAspect,
   prepareWanImage,
   LOCAL_AI_ENABLED,
+  REMOTE_AI_ENABLED,
   type RenderMeta,
 } from '../../lib/ai'
 import { PRESET_GROUPS, PRESERVE_TEXTURE_PROMPT, presetFragments, presetLabel } from '../../lib/aiPresets'
@@ -186,7 +188,7 @@ export default function AIRender() {
         : await captureUnbiasedScreenshot()
       if (!frame) throw new Error('无法截取 3D 视图 Could not capture the 3D view')
       const cropped = await cropToAspect(frame, aspect)
-      const references = await collectReferencePhotos(snapshot.furniture)
+      const references = await collectReferencePhotos(snapshot.furniture, REMOTE_AI_ENABLED ? 5 : 6)
       const fragments = presetFragments(presets)
       return {
         provider,
@@ -344,7 +346,7 @@ export default function AIRender() {
           {provider === 'wan' && status && !status.wan?.available && <div className="ai-warn">请在 .env.local 中配置北京地域的 DASHSCOPE_API_KEY，重启服务后使用百炼渲染。</div>}
           {provider === 'codex' && status && !status.codex?.available && (
             <div className="ai-warn">
-              {status.codex?.reason?.includes('not found')
+              {REMOTE_AI_ENABLED ? status.codex?.reason : status.codex?.reason?.includes('not found')
                 ? '未检测到 codex CLI — 请先安装(npm i -g @openai/codex)。codex CLI not found on PATH.'
                 : status.codex?.reason?.includes('required for GPT-6')
                   ? `Codex 版本过旧，请先升级。${status.codex.reason}`
@@ -353,8 +355,9 @@ export default function AIRender() {
           )}
           {!status && <div className="ai-warn">{!LOCAL_AI_ENABLED
             ? '本机功能：运行 npm run dev 并配置识别或渲染模型后可用。线上演示不提供 AI 服务。Local dev server required.'
-            : '正在连接本机 AI 服务 Connecting to the local AI service…'}</div>}
-          {rendering && <p className="hint">关闭面板后继续渲染；顶部 AI 按钮可查看或取消。刷新或关闭页面将{provider === 'wan' ? '停止等待结果' : '中止本机任务'}。</p>}
+            : REMOTE_AI_ENABLED ? '正在连接远程 AI 服务…' : '正在连接本机 AI 服务 Connecting to the local AI service…'}</div>}
+          <RemoteAiControls kind="render" />
+          {rendering && <p className="hint">{REMOTE_AI_ENABLED ? '关闭面板后继续等待。关闭程序可能使远程任务继续，请在退出前取消任务。' : <>关闭面板后继续渲染；顶部 AI 按钮可查看或取消。刷新或关闭页面将{provider === 'wan' ? '停止等待结果' : '中止本机任务'}。</>}</p>}
           {provider === 'wan' && <p className="hint">截图及参考照片会发送至北京地域百炼，生成 1 张 2K 效果图。取消或关闭页面仅停止等待，云端可能继续生成并计费。</p>}
           {error && <div className="ai-warn error">{error}</div>}
           {recoverable && <GhostButton disabled={rendering || !!status?.busy || !status?.wan?.available} onClick={() => void retryDownload()}>
@@ -381,10 +384,10 @@ export default function AIRender() {
             <select className="input" aria-label="渲染模型" value={provider} disabled={rendering || !LOCAL_AI_ENABLED}
               onChange={e => updateForm({ provider: e.target.value as 'codex' | 'wan' })}>
               <option value="codex">Codex · image_gen</option>
-              <option value="wan">阿里百炼 · wan2.7-image-pro</option>
+              <option value="wan" disabled={REMOTE_AI_ENABLED}>阿里百炼 · wan2.7-image-pro</option>
             </select>
             <span className="caption">
-              {provider === 'wan' ? '使用北京地域百炼 API；图片编辑最高 2K。' : '本机 codex CLI 出图（ChatGPT 登录态，无需 API key）'}
+              {REMOTE_AI_ENABLED ? '由远程执行端提供 Codex 渲染，无需本机配置。' : provider === 'wan' ? '使用北京地域百炼 API；图片编辑最高 2K。' : '本机 codex CLI 出图（ChatGPT 登录态，无需 API key）'}
             </span>
           </div>
 

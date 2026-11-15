@@ -10,12 +10,13 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const accountConfig = { url: env.VITE_SUPABASE_URL?.trim() ?? '', key: env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '' }
   if (accountConfig.url || accountConfig.key) validateCloudConfig(accountConfig)
+  if (env.VITE_REMOTE_AI === 'true' && !accountConfig.url) throw new Error('远程 AI 客户端必须配置 Supabase 在线账号')
   return {
     plugins: [react(), ...(mode === 'desktop' ? [{ name: 'desktop-account-config', generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'account-config.json', source: JSON.stringify(accountConfig) })
     } } satisfies Plugin] : []), aiApi({ deepseekApiKey: env.DEEPSEEK_API_KEY, deepseekModel: env.DEEPSEEK_MODEL, wanApiKey: env.DASHSCOPE_API_KEY })],
     server: { host: '127.0.0.1', port, strictPort: true,
       watch: { ignored: ['**/.local/**', '**/release/**', '**/dist-desktop/**'] },
-      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.local/wan-results/**'] } },
+      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.local/**'] } },
   }
 })

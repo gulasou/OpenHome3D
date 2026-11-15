@@ -113,6 +113,18 @@ export async function startDesktopServer({ root, dataDir, apiFactory = aiApi, en
       if (!(req.headers.cookie || '').split(/;\s*/).includes(cookie)) return fail(401)
       if ((req.headers.origin && req.headers.origin !== origin) || req.headers['sec-fetch-site'] === 'cross-site') return fail(403)
       if (req.method === 'POST' && !req.headers['content-type']?.startsWith('application/json')) return fail(415)
+      if (pathname.startsWith('/api/remote-ai/')) {
+        if (!cloudMode || authUnavailable) return sendJson(res, 503, { ok: false, error: '请先配置在线账号服务' })
+        const operation = pathname.slice('/api/remote-ai/'.length)
+        if (req.method !== 'POST' || !['status', 'active', 'reserve', 'upload', 'submit', 'get', 'result', 'cancel'].includes(operation)) return fail(405)
+        try {
+          const body = await readJsonBody(req, operation === 'upload' ? 32 * 1024 * 1024 + 4096 : AUTH_BODY_LIMIT)
+          return sendJson(res, 200, { ok: true, result: await auth.remoteAi[operation](body) })
+        } catch (error) {
+          const known = error instanceof AuthError || error.name === 'RemoteAiError'
+          return sendJson(res, known ? error.status : 500, { ok: false, code: known ? error.code : 'error', error: known ? error.message : '远程 AI 操作失败' })
+        }
+      }
       if (pathname.startsWith('/api/projects/')) {
         if (!cloudMode || authUnavailable) return sendJson(res, 503, { ok: false, error: '请先配置在线账号服务' })
         const operation = { '/api/projects/list': 'list', '/api/projects/download': 'download', '/api/projects/save': 'save',

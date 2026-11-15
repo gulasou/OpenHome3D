@@ -1,6 +1,7 @@
 import { createClient, type SupportedStorage, type User } from '@supabase/supabase-js'
 import { validateCloudConfig, type CloudConfig } from './accountConfig'
 import { createCloudProjects } from './cloudProjects'
+import { createRemoteAi } from './remoteAi'
 export { validateCloudConfig } from './accountConfig'
 
 export interface AccountProfile { id: string; email: string; nickname: string }
@@ -22,7 +23,7 @@ function check(error: { code?: string; status?: number } | null, mail = false) {
     same_password: '新密码不能与原密码相同',
     network_error: '无法连接账号服务，请检查网络后重试',
   }
-  const status = error.status && error.status >= 400 && error.status <= 599 ? error.status : 503
+  const status = code === 'network_error' ? 503 : error.status && error.status >= 400 && error.status <= 599 ? error.status : 503
   const detail = `HTTP ${status}${code === 'error' ? '' : ` / ${code}`}`
   const fallback = mail ? `验证码邮件请求失败（${detail}），请管理员检查 Supabase Auth 日志、SMTP 配置及发信额度。`
     : `账号服务暂时不可用（${detail}），请检查网络或稍后重试。`
@@ -47,7 +48,12 @@ export function createCloudAccount(config: CloudConfig, storage: AccountStorage,
   const options = { auth: { storage, storageKey: `home3d-auth-${new URL(config.url).hostname}`, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     global: { fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
       try { return await fetcher(input, { ...init, credentials: 'omit', signal: AbortSignal.timeout(String(input).includes('/storage/v1/') ? 120_000 : 15_000) }) }
-      catch { return new Response('{"code":"network_error","msg":"Account service unavailable"}', { status: 503 }) }
+      catch {
+        // The Auth SDK discards the error body on 503, hiding our local network error code.
+        return new Response('{"code":"network_error","msg":"Account service unavailable"}', {
+          status: 500, headers: { 'Content-Type': 'application/json', 'x-supabase-api-version': '2024-01-01' },
+        })
+      }
     } } }
   const client = createClient(config.url, config.key, options)
   // Recovery has a separate, non-persistent session; verifying a reset code must not sign the UI in.
@@ -55,6 +61,7 @@ export function createCloudAccount(config: CloudConfig, storage: AccountStorage,
   let recoveryVerified = false
   return {
     projects: createCloudProjects(client),
+    remoteAi: createRemoteAi(client),
     async init() { await client.auth.initialize() },
     async status() {
       const session = await client.auth.getSession()
