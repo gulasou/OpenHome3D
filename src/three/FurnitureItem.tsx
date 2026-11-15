@@ -1,42 +1,17 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
-import { get } from 'idb-keyval'
 import { footprintOf, getModel, type FurnitureInstance } from '../models/registry'
 import { PARAMETRIC_COMPONENTS } from '../models/parametric'
 import { SELECT_EDGE } from '../models/parametric/shared'
 import { useStore } from '../state/store'
-import { MODEL_BLOB_KEY } from './runtime'
 import EdgedModel from './EdgedModel'
 import { wallModelSpec, furnitureSize, mountSurfaces } from '../gen/wallMount'
 import { useWallMountDraft } from '../state/wallMountDraft'
 import { supportsLampLight } from '../models/lampLight'
 import LampLight from './LampLight'
 import FurnitureDimensions from './FurnitureDimensions'
-
-// ---------------------------------------------------------------------------
-// Upload blobs → object URLs (cached for the session; never revoked)
-// ---------------------------------------------------------------------------
-
-const objectUrlCache = new Map<string, string>()
-
-function useUploadUrl(modelId: string): string | null {
-  const [url, setUrl] = useState(() => objectUrlCache.get(modelId) ?? null)
-  useEffect(() => {
-    if (objectUrlCache.has(modelId)) return
-    let alive = true
-    get(MODEL_BLOB_KEY(modelId)).then((blob) => {
-      if (!alive || !(blob instanceof Blob)) return
-      const u = URL.createObjectURL(blob)
-      objectUrlCache.set(modelId, u)
-      setUrl(u)
-    })
-    return () => {
-      alive = false
-    }
-  }, [modelId])
-  return url
-}
+import { useUploadUrl } from './uploadUrl'
 
 // ---------------------------------------------------------------------------
 // Selection outline: flat rectangle ring on the floor around the footprint

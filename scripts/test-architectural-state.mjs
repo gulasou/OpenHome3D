@@ -256,6 +256,24 @@ try {
     assert.equal(s().canRedo, true, 'rejected edits keep redo available')
   }
   s().removeFurniture(table.id)
+  // An uploaded model larger than the traced room is fitted in at add time instead of failing the floor check.
+  const oversized = { id: 'upload:oversized-add', name: 'Oversized', kind: 'upload', brand: 'MY UPLOADS', type: 'OTHER', footprint: [3, 3], height: 1.2, wallMountConfig: null }
+  s().addUpload(oversized)
+  s().addFurniture(oversized.id)
+  const fitted = s().furniture.find(f => f.modelId === oversized.id)
+  assert.ok(fitted, 'an oversized upload is added to a traced room')
+  assert.ok(fitted.scale < 1, 'the added instance is fitted to the usable floor')
+  assert.ok(architecturalFurnitureFits(s().home, fitted), 'the fitted instance stays on usable floor')
+  assert.match(s().structureNotice, /缩小/, 'the automatic fit is disclosed')
+  // The add-size dialog's explicit width/height/depth is honoured exactly; an impossible size is reported, not shrunk.
+  const sizedCount = s().furniture.length
+  assert.equal(s().addFurniture('builtin:coffee-table', undefined, [1.2, .5, .6]), true)
+  const sized = s().furniture.find(f => f.id === s().selectedId)
+  assert.deepEqual(sized.dimensions, [1.2, .5, .6])
+  assert.equal(sized.scale, 1, 'an explicit size is not auto-fitted')
+  assert.ok(architecturalFurnitureFits(s().home, sized))
+  assert.equal(s().addFurniture('builtin:coffee-table', undefined, [20, 1, 20]), false, 'a size that cannot fit is rejected')
+  assert.equal(s().furniture.length, sizedCount + 1)
   const before = s().home
   for (const action of [() => s().setRoomRect('living', { x: 0, z: 0, w: 12, d: 12 }), () => s().setRoomType('kitchen'), () => s().setRoomPartition(1), () => s().addRoom(), () => s().removeRoom('living'), () => s().addOpening({ a: 'living', b: 'exterior', side: 'n', width: 1, offset: 2, kind: 'door' })]) {
     action()

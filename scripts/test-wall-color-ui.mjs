@@ -24,7 +24,7 @@ const meshes = page => page.evaluate(() => {
   return result
 })
 try {
-  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844, isMobile: true, hasTouch: true }, { width: 844, height: 390, isMobile: true, hasTouch: true }].filter(v => !process.env.DESKTOP_ONLY || !v.isMobile)) {
+  for (const viewport of [{ width: 1440, height: 1000 }]) {
     const context = await browser.createBrowserContext(), page = await context.newPage()
     try {
       await page.setViewport(viewport)

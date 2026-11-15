@@ -13,17 +13,20 @@ try {
   await page.setViewport({ width: 1600, height: 1000 })
   let busy = true
   let available = true
+  let wanAvailable = false
   let reason
   const requests = []
+  const recoveryRequests = []
   const recognitionRequests = []
   const cancellationPaths = []
   const respond = (request, body) => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   const errors = await preparePage(page, (request, path) => {
-    if (path === '/api/ai/status') return respond(request, { ok: true, codex: { available, reason }, busy, model: 'mock image_gen' })
+    if (path === '/api/ai/status') return respond(request, { ok: true, codex: { available, reason }, wan: { available: wanAvailable, model: 'wan2.7-image-pro' }, busy, model: 'mock image_gen' })
     if (path === '/api/ai/render') {
       requests.push({ request, body: JSON.parse(request.postData()) })
       return
     }
+    if (path === '/api/ai/render/recover') { recoveryRequests.push(request); return }
     if (path === '/api/ai/understand') {
       if (busy) return respond(request, { ok: false, code: 'busy', kind: 'render', startedAt: Date.now(), error: 'busy' })
       recognitionRequests.push(request)
@@ -117,7 +120,7 @@ try {
     setter.call(textarea, `${textarea.value} Test prompt.`)
     textarea.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  await page.select('.ai-right select:not([disabled])', '1:1')
+  await page.select('[aria-label="渲染比例"]', '1:1')
   await render()
   await waitRequests(1)
   assert.equal(requests[0].body.images.length, 1, 'reference snapshot sent with request')
@@ -228,9 +231,36 @@ try {
 
   // Recognition shares the backend slot: queued cancellation targets its actual owner.
   await page.click('.ai-panel button[title="Close"]')
-  await page.setViewport({ width: 390, height: 500 })
   await page.evaluate(() => window.__store.getState().setPlanTab('home'))
   const recognitionBefore = await page.evaluate(() => window.__store.getState().exportProject())
+  assert.equal(await page.$eval('[aria-label="户型识别模型"]', input => input.value), 'codex')
+  await page.select('[aria-label="户型识别模型"]', 'deepseek')
+  const clarification = '未标注的外凸空间是可走入阳台；无门扇通道保持开口。'
+  await page.type('[aria-label="补充识别说明"]', clarification)
+  const recognitionImage = await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 1200; c.height = 900
+    const ctx = c.getContext('2d')
+    for (const [x, y, color] of [[0, 0, '#ff0000'], [600, 0, '#00ff00'], [0, 450, '#0000ff'], [600, 450, '#ffff00']]) {
+      ctx.fillStyle = color; ctx.fillRect(x, y, 600, 450)
+    }
+    return c.toDataURL('image/png')
+  })
+  const crops = await page.evaluate(async source => {
+    const { planDetailImages } = await import('/src/lib/ai.ts')
+    const details = await planDetailImages(source), pixels = []
+    for (const detail of details) {
+      const bmp = await createImageBitmap(await (await fetch(detail.image)).blob())
+      const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height
+      const ctx = c.getContext('2d'); ctx.drawImage(bmp, 0, 0); bmp.close()
+      const x = detail.rect[0] === 0 ? 10 : c.width - 10, y = detail.rect[1] === 0 ? 10 : c.height - 10
+      pixels.push([...ctx.getImageData(x, y, 1, 1).data].slice(0, 3))
+    }
+    return { rects: details.map(d => d.rect), pixels }
+  }, recognitionImage)
+  assert.deepEqual(crops.rects, [[0, 0, 744, 558], [456, 0, 744, 558], [0, 342, 744, 558], [456, 342, 744, 558]])
+  for (const [i, expected] of [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]].entries()) {
+    assert.ok(crops.pixels[i].every((value, channel) => Math.abs(value - expected[channel]) < 5), 'crop pixels map back to full-image coordinates')
+  }
   busy = true
   const uploadPlan = () => page.evaluate(async fixture => {
     const file = new File([await (await fetch(fixture)).blob()], 'mock-plan.png', { type: 'image/png' })
@@ -239,7 +269,7 @@ try {
     transfer.items.add(file)
     input.files = transfer.files
     input.dispatchEvent(new Event('change', { bubbles: true }))
-  }, fixture)
+  }, recognitionImage)
   const dialog = 'dialog.plan-dialog[data-modal][open]'
   const review = `${dialog}[aria-label="户型解析核对 Plan review"]`
   const waitRecognitions = async count => {
@@ -253,10 +283,6 @@ try {
   await uploadPlan()
   await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent.includes('Queued…'))
   assert.equal(await page.$eval(dialog, node => node.matches(':modal') && node.parentElement === document.body), true)
-  assert.equal(await page.$eval(dialog, node => [...node.querySelectorAll('.plan-dialog-actions button')].every(button => {
-    const rect = button.getBoundingClientRect()
-    return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
-  })), true, 'short mobile queue keeps Cancel and Kill visible')
   await page.screenshot({ path: join(output, 'recognition-queued.png') })
   const beforeQueueCancel = [...cancellationPaths]
   await clickText('放弃识别 Cancel', `${dialog} button`)
@@ -271,6 +297,9 @@ try {
   await page.waitForFunction(() => document.querySelector('dialog[open]')?.textContent.includes('Recognizing…'))
   assert.deepEqual(cancellationPaths, ['/api/ai/render/cancel'])
   await waitRecognitions(1)
+  assert.equal(JSON.parse(recognitionRequests[0].postData()).provider, 'deepseek')
+  assert.deepEqual(JSON.parse(recognitionRequests[0].postData()).details.map(crop => crop.rect), crops.rects)
+  assert.equal(JSON.parse(recognitionRequests[0].postData()).notes, clarification)
   await unchanged('recognition after a queue remains a pending operation')
   await clickText('放弃识别 Cancel', `${dialog} button`)
   await waitNoDialog()
@@ -298,16 +327,110 @@ try {
   assert.equal(await page.$(dialog), null, 'Escape also invalidates an in-flight recognition')
   await unchanged('Escape while recognizing preserves the current scene')
 
+  await page.select('[aria-label="户型识别模型"]', 'codex')
   await uploadPlan()
   await waitRecognitions(4)
+  assert.equal(JSON.parse(recognitionRequests[3].postData()).provider, 'codex')
   await respond(recognitionRequests[3], { ok: true, plan: planFixture, durationMs: 1 })
   await page.waitForSelector(review)
   await clickText('导入 Import', `${review} button`)
   await waitNoDialog()
   await page.waitForFunction(() => !!window.__store.getState().home.architecture)
   assert.notEqual(await page.evaluate(() => window.__store.getState().exportProject()), recognitionBefore, 'only explicit Import applies the reviewed plan')
+  // DeepSeek follows the same draft-editing path and generates models without a second AI request.
+  await page.evaluate(() => window.__store.getState().setPlanTab('home'))
+  await page.select('[aria-label="户型识别模型"]', 'deepseek')
+  const beforeDeepseek = await page.evaluate(() => window.__store.getState().exportProject())
+  await uploadPlan(); await waitRecognitions(5)
+  assert.equal(JSON.parse(recognitionRequests[4].postData()).provider, 'deepseek')
+  await respond(recognitionRequests[4], { ok: true, plan: planFixture, durationMs: 1, engine: 'deepseek' })
+  await page.waitForSelector(review)
+  await clickText('编辑家具 Edit furniture', `${review} button`)
+  await page.waitForSelector('.plan-furniture-editor')
+  const draftIds = await page.$$eval('.plan-furniture-editor svg[data-plan-trace] [data-furniture-id]', nodes => nodes.map(n => n.dataset.furnitureId))
+  assert.ok(draftIds.length > 0)
+  assert.equal(await page.evaluate(() => window.__store.getState().exportProject()), beforeDeepseek)
+  await page.screenshot({ path: join(output, 'deepseek-edit.png') })
+  await clickText('生成 3D', `${review} button`); await waitNoDialog()
+  assert.deepEqual(await page.evaluate(() => window.__store.getState().furniture.map(f => f.id)), draftIds)
+  assert.equal(recognitionRequests.length, 5, 'generate 3D does not request recognition again')
+  assert.equal(requests.length, 5, 'generate 3D does not call AI render')
+  // Wan shares the renderer lifecycle but needs neither Codex login nor browser-held credentials.
+  await page.evaluate(async fixture => {
+    const { set } = await import('/node_modules/idb-keyval/dist/index.js')
+    await set(`refphoto:${window.__store.getState().furniture[0].id}:0`, await (await fetch(fixture)).blob())
+  }, fixture)
+  await open()
+  await page.select('[aria-label="渲染模型"]', 'wan')
+  await page.waitForFunction(() => document.querySelector('.ai-warn')?.textContent.includes('DASHSCOPE_API_KEY'))
+  assert.equal(await page.$eval('.ai-panel .btn-primary', b => b.disabled), true)
+  wanAvailable = true; available = false; reason = 'codex CLI not found on PATH'
+  await page.waitForFunction(() => !document.querySelector('.ai-panel .btn-primary')?.disabled, { timeout: 7000 })
+  assert.ok(!(await page.$eval('.ai-right', n => n.textContent)).includes('未检测到 codex'))
+  const prepared = await page.evaluate(async () => {
+    const { prepareWanImage } = await import('/src/lib/ai.ts')
+    const results = []
+    for (const [w, h] of [[4, 4], [80, 1000], [1000, 80]]) {
+      const c = document.createElement('canvas'); c.width = w; c.height = h
+      const image = await prepareWanImage(c.toDataURL('image/png'))
+      const bmp = await createImageBitmap(await (await fetch(image)).blob())
+      const target = document.createElement('canvas'); target.width = bmp.width; target.height = bmp.height
+      const ctx = target.getContext('2d'); ctx.drawImage(bmp, 0, 0)
+      results.push({ w: bmp.width, h: bmp.height, jpeg: image.startsWith('data:image/jpeg;'), pixel: [...ctx.getImageData(0, 0, 1, 1).data] }); bmp.close()
+    }
+    return results
+  })
+  for (const image of prepared) {
+    assert.ok(image.jpeg && image.w >= 240 && image.h >= 240 && image.w / image.h >= 1 / 8 && image.w / image.h <= 8)
+    assert.deepEqual(image.pixel, [255, 255, 255, 255], 'transparent input is flattened to opaque white')
+  }
+  await page.select('[aria-label="渲染比例"]', '3:2')
+  await render(); await waitRequests(6)
+  assert.equal(requests[5].body.provider, 'wan'); assert.equal(requests[5].body.aspect, '3:2')
+  assert.ok(requests[5].body.image.startsWith('data:image/jpeg;'))
+  assert.equal(requests[5].body.images.length, 1); assert.ok(requests[5].body.images[0].startsWith('data:image/jpeg;'))
+  assert.equal(await page.$eval('[aria-label="渲染模型"]', n => n.disabled), true)
+  await respond(requests[5].request, { ok: true, image: fixture, model: 'wan2.7-image-pro', aspect: '3:2', durationMs: 40 })
+  await waitPhase('done')
+  const wanHistory = await page.evaluate(async () => {
+    const ai = await import('/src/lib/ai.ts'), history = await ai.historyList()
+    return { length: history.length, meta: history[0], record: await ai.historyRecord(history[0].id) }
+  })
+  assert.equal(wanHistory.meta.model, 'wan2.7-image-pro'); assert.equal(wanHistory.record.source, requests[5].body.image)
+  assert.deepEqual(wanHistory.record.referenceImages, requests[5].body.images)
+  await page.screenshot({ path: join(output, 'wan-render.png') })
+  await page.click('.ai-panel button[title="Close"]'); await open()
+  assert.equal(await page.$eval('[aria-label="渲染模型"]', n => n.value), 'wan', 'model selection survives closing the panel')
+  await render(); await waitRequests(7); await page.click('.rendering-cancel'); await waitPhase('idle')
+  await respond(requests[6].request, { ok: true, image: fixture, model: 'wan2.7-image-pro', aspect: '3:2', durationMs: 1 }).catch(() => {})
+  assert.equal(await page.evaluate(async () => (await (await import('/src/lib/ai.ts')).historyList()).length), wanHistory.length)
+  await render(); await waitRequests(8)
+  const recoveryId = '33333333-3333-3333-3333-333333333333'
+  await respond(requests[7].request, { ok: false, code: 'error', error: '百炼图片下载失败（模拟）', recoveryId })
+  await waitPhase('error')
+  assert.equal(await page.evaluate(() => window.__testAiTask.getState().result.meta.id), wanHistory.meta.id, 'failure preserves the previous complete result')
+  const failedSource = requests[7].body.image, failedPrompt = requests[7].body.prompt
+  await page.evaluate(() => {
+    window.__store.getState().newHome('studio')
+    window.__testAiTask.getState().updateForm({ prompt: 'Later edits must not replace the failed render input.' })
+  })
+  await page.click('.ai-panel button[title="Close"]'); await open()
+  await clickText('重新获取本次结果')
+  for (let i = 0; i < 100 && recoveryRequests.length < 1; i++) await new Promise(resolve => setTimeout(resolve, 25))
+  assert.equal(recoveryRequests.length, 1); assert.equal(requests.length, 8, 'recovery cannot generate another image')
+  assert.match(await page.$eval('.rendering-note', node => node.textContent), /正在获取本次结果/)
+  assert.deepEqual(JSON.parse(recoveryRequests[0].postData()), { recoveryId })
+  await respond(recoveryRequests[0], { ok: false, code: 'error', error: 'Temporary download failure', recoveryId })
+  await waitPhase('error'); await clickText('重新获取本次结果')
+  for (let i = 0; i < 100 && recoveryRequests.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 25))
+  assert.equal(recoveryRequests.length, 2); assert.equal(requests.length, 8)
+  await respond(recoveryRequests[1], { ok: true, image: fixture, model: 'wan2.7-image-pro', aspect: '3:2', durationMs: 3 })
+  await waitPhase('done')
+  const recoveredRecord = await page.evaluate(() => window.__testAiTask.getState().result.record)
+  assert.equal(recoveredRecord.source, failedSource); assert.equal(recoveredRecord.prompt, failedPrompt)
+  assert.equal(await page.evaluate(() => window.__testAiTask.getState().recoverable), null)
   assert.deepEqual(errors, [], 'browser console/network must remain clean')
-  console.log('AI flow: render lifecycle/history/recovery; modal recognition queue/kill/cancel/Escape/late replies and automatic review/import passed')
+  console.log('AI flow: Codex/Wan rendering, recovery without regeneration or source mismatch, history/cancel/failure isolation; recognition and furniture draft → 3D passed')
 } finally {
   await browser.close()
 }

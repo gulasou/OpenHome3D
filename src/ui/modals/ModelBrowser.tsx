@@ -17,6 +17,7 @@ import { useUI } from '../uiStore'
 import { canWallMount } from '../../gen/wallMount'
 import { Chip, GhostButton, IconButton, useInView } from '../components'
 import { BRAND_LABELS, TYPE_LABELS } from '../labels'
+import AddFurnitureSize from './AddFurnitureSize'
 
 const BRANDS: Brand[] = ['BUILT-IN', 'KENNEY', 'KAYKIT', 'MY UPLOADS']
 
@@ -225,7 +226,6 @@ export default function ModelBrowser({ mode }: { mode: 'swap' | 'add' }) {
   const uploads = useStore((s) => s.uploads) // re-render on upload add/remove
   const selectedId = useStore((s) => s.selectedId)
   const swapModel = useStore((s) => s.swapModel)
-  const addFurniture = useStore((s) => s.addFurniture)
   const removeUpload = useStore((s) => s.removeUpload)
   void uploads
 
@@ -253,6 +253,8 @@ export default function ModelBrowser({ mode }: { mode: 'swap' | 'add' }) {
     mode === 'swap' ? s.furniture.find((f) => f.id === s.selectedId)?.modelId : undefined,
   )
 
+  const [adding, setAdding] = useState<ModelDef | null>(null)
+
   const pick = (def: ModelDef) => {
     if (mode === 'swap') {
       if (selectedId) {
@@ -262,11 +264,11 @@ export default function ModelBrowser({ mode }: { mode: 'swap' | 'add' }) {
           }
         pushToast(`已换模 Swapped for ${def.name}`)
       }
+      closeModal()
     } else {
-      addFurniture(def.id)
-      pushToast('已添加 — 拖拽放置 Added, drag to place')
+      // Adding asks for the size first; the dialog adds and closes both panels on confirm.
+      setAdding(def)
     }
-    closeModal()
   }
 
   const deleteUpload = (def: ModelDef) => {
@@ -346,6 +348,18 @@ export default function ModelBrowser({ mode }: { mode: 'swap' | 'add' }) {
           )}
         </div>
       </div>
+      {adding && (
+        <AddFurnitureSize
+          key={adding.id}
+          def={adding}
+          onClose={() => setAdding(null)}
+          onAdded={() => {
+            setAdding(null)
+            closeModal()
+            pushToast('已添加 — 拖拽放置 Added, drag to place')
+          }}
+        />
+      )}
     </div>
   )
 }

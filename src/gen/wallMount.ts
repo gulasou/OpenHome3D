@@ -146,14 +146,27 @@ export function furnitureOverlaps(home: HomeDef, item: FurnitureInstance, other:
   if (ay + ah <= by + 1e-6 || by + bh <= ay + 1e-6) return false
   return rectanglesOverlap(footprintPolygon([a.rect.x + item.position[0], a.rect.z + item.position[1]], aw, ad, item.rotationY), footprintPolygon([b.rect.x + other.position[0], b.rect.z + other.position[1]], bw, bd, other.rotationY))
 }
-export function resolveWallFurniture(home: HomeDef, furniture: FurnitureInstance[], height: number, models: ModelDef[] = []): FurnitureInstance[] {
+/** Same mounted piece at the same pose, size and mount: this edit left it untouched. */
+function sameMountedItem(a: FurnitureInstance, b: FurnitureInstance): boolean {
+  return a.modelId === b.modelId && a.roomId === b.roomId && a.rotationY === b.rotationY && a.scale === b.scale
+    && a.position[0] === b.position[0] && a.position[1] === b.position[1]
+    && JSON.stringify(a.params) === JSON.stringify(b.params)
+    && JSON.stringify(a.dimensions ?? null) === JSON.stringify(b.dimensions ?? null)
+    && JSON.stringify(a.wallMount) === JSON.stringify(b.wallMount)
+}
+export function resolveWallFurniture(home: HomeDef, furniture: FurnitureInstance[], height: number, models: ModelDef[] = [], previous?: FurnitureInstance[]): FurnitureInstance[] {
   const next = furniture.map(f => {
     if (f.wallMount === undefined) return f
     const pose = mountPose(home, f, height, models.find(m => m.id === f.modelId) ?? getModel(f.modelId))
     if (!pose) throw new Error('壁挂位置无效，请避开门窗和墙角，或先移动/移除壁挂家具')
     return pose
   })
-  for (const f of next) if (f.wallMount && next.some(other => furnitureOverlaps(home, f, other, next, height, models))) throw new Error('壁挂家具与其他家具重叠，请调整位置或高度')
+  for (const f of next) {
+    if (!f.wallMount) continue
+    // Only a mounted piece this edit moved or resized must stay clear; adding or moving floor pieces next to it must not fail the edit.
+    if (previous?.some(item => item.id === f.id && sameMountedItem(item, f))) continue
+    if (next.some(other => furnitureOverlaps(home, f, other, next, height, models))) throw new Error('壁挂家具与其他家具重叠，请调整位置或高度')
+  }
   return next.every((f, i) => f === furniture[i]) ? furniture : next
 }
 export function mountAt(surface: MountSurface, item: FurnitureInstance, point: [number, number, number], keepHeight = false): WallMount {

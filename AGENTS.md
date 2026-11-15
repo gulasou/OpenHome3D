@@ -59,6 +59,7 @@ IndexedDB 键约定：
 - 旧 v1 户型转换保持类型映射（garage/office/other → office、原名保留，balcony 直通）、重叠修复、近邻共边吸附且不撞第三房、内墙窗丢弃和 applied/dropped 报告。门窗支持 `at/widthM`、入户门 `wall`、打通 `open:true`；非法提示回落到默认位置和尺寸。识别 prompt/schema 调整时评估 Home3D 的识别部分，勿假定三个仓库完全一致。
 - `src/three/HomeEditor.tsx` 只在 `planTab === 'home'` 时挂载，进入时 `requestView('top')`。旧模板/矩形模式的房间必须是不重叠矩形，L 形用两个矩形拼；矩形编辑器不得操作专业结构。家具不允许跨房间拖动。旧矩形房间小于家具时仅归中，不暗中缩模；专业模式按真实多边形及墙、门区、楼梯和挑空检验落位。
 - 新增/编辑门窗不自动重排家具，避让在下次重排生效；UI「换一换」调用 `reshuffleFurniture()`。`rebuild()` 仍是 store 动作，移除前检查脚本调用。
+- 无显式落点的「添加家具」优先落在房间内合法且不与现有家具碰撞的空位，必要时旋转 90°；空位与合法落位都不存在（模型大于可用空间）时按能放下的最大比例等比缩小并提示，连 10% 都放不下才沿用归中/`findArchitecturalPosition` 的旧落位。添加家具的 UI 先弹出长宽高（米）对话框，`addFurniture(modelId, at?, dimensions?)` 收到显式尺寸时按原值使用且不再自动缩放；该尺寸放不下时返回 `false`、保持弹窗并提示调小。对话框内嵌 `FurniturePreview`（R3F，`frameloop="demand"`），长边归一化到固定预览盒，宽度/高度/深度比例随输入实时变化并可拖动旋转；绝对尺寸仍以输入框米值为准。壁挂重叠校验只否决本次被移动、改尺寸或重新挂墙的壁挂件（`resolveWallFurniture` 的 `previous` 参数），新增或移动地面家具不得因为已有壁挂家具而失败。
 
 ## 渲染、相机与截图
 
@@ -88,7 +89,10 @@ IndexedDB 键约定：
 - 图标使用内联 SVG、strokeWidth 2、圆角线帽；字符图标加粗。文案中文在前、English 在后，类型/品牌/参数标签集中在 `src/ui/labels.ts` 和 `src/models/registry.ts`，搜索别名在 `src/models/search.ts`。
 - 弹窗根节点带 `data-modal`，3D 和编辑历史快捷键据此忽略输入。输入控件保留原生文本编辑快捷键。
 - 侧栏为「方案 Plan」（整宅 Home / 房间 Room）与「家具 Furniture」两个可折叠 Section；RoomTab 定义在 `src/ui/Sidebar.tsx`。显示开关在 TopBar 下拉，工程保存/打开与轻量布局导出、GitHub 仓库和反馈入口在侧栏底部，网格和种子在状态栏；种子不设输入框，store 的 setSeed 供脚本调用。
-- ≤720 px 使用默认关闭的覆盖式抽屉，顶栏可横滑、弹窗近全屏、AI 面板上下堆叠；移动样式集中在 `src/styles.css` 的媒体查询。桌面/移动侧栏滚动条有意隐藏，不加回。
+- 侧栏可手动折叠/展开，桌面侧栏滚动条有意隐藏，不加回。本项目只做电脑端：不提供手机访问模式、移动端媒体查询或手机布局，不要重新引入 `dev:mobile`、手机登录/HTTPS 访问、PWA 主屏幕安装或触屏专用布局。
+- 本机邮箱账号仅 Windows 桌面版：`desktop/auth.mjs` 在 userData 写 `accounts.json`（scrypt 密码哈希、会话哈希）和 `auth.bin`（Electron `safeStorage` 加密的记住登录 token）；`desktop/server.mjs` 的 `/api/auth/*` 复用桌面 cookie/Host/Origin 校验，响应只含 profile。渲染层只在 `import.meta.env.MODE === 'desktop'` 渲染 `AccountMenu`，token/密码哈希不得进入渲染进程、localStorage、工程包或日志；未登录必须保持完整编辑，GitHub Pages/浏览器版无账号入口。不要扩展成云同步、邮箱验证或找回密码，除非另行设计在线服务。回归：`npm run smoke:desktop`（含账号存储/接口）与 `smoke:desktop:ui`（打包界面）。
+
+- 上述本机账号约定仅适用于未配置在线服务的桌面兼容模式。用户已批准的在线邮箱方案使用 Supabase Auth：两端可选登录、邮箱验证码与找回密码；公开 `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` 在构建前校验，禁止嵌入管理员密钥。网页使用 SDK 会话存储，桌面由本地服务调用 SDK，仅返回 profile，云端会话加密写 `cloud-auth.bin`，不碰旧账号文件。恢复密码使用独立临时会话。配置云端后不可因网络错误回退本机账号；工程、AI 密钥及历史不随账号同步。常规 `smoke:auth` / `smoke:auth:ui` 必须模拟服务，不发送真实邮件。
 
 ## 本机 AI 中间件
 
@@ -109,6 +113,7 @@ IndexedDB 键约定：
 
 - 专业模式以 `home.architecture` 为权威结构；`home.rooms` 的 AABB 仅兼容选择与家具局部坐标，不得据此造墙/补地板、计算净面积或执行旧矩形吸附修复。
 - `scripts/plan-schema.mjs` 是识别 schema/prompt 的唯一来源。wire v2 在完整原图像素坐标描图，`source.scale` 为米/像素，`importArchitecture` 一次转换成米制 v1；墙/洞高度、层标高与楼梯升高使用米。不得修改原始模型响应或依据其反写真值。
+- DeepSeek 视觉接口会把每张输入压到约 1300×1300；`planDetailImages` 用 4 张 62% 重叠局部图保留门洞上下文（局部瓦片过多会让模型混用坐标、漏房间，2026-11 曾回退）。`plan-opening-evidence.mjs` 的 `calibratedPlan` 只在至少两条一致尺寸标注（离散 ≤4%）且变化 ≤20% 时重算 `source.scale`；门宽超出常见范围只写 warning，不改几何；`normalizeDoorSwings` 仅在门两侧一侧为卧室/卫生间、另一侧为可通行空间时把开向翻到房间侧，两侧同类空间或室外不进不翻。
 - 独立墙中心线/厚度、门窗 `wallId` 宿主、空间多边形、楼层、挑空与多跑楼梯共用 `architectureGeometry` 的几何计算；渲染、家具可用区、工程校验不可各自另算一套。
 - 专业结构编辑走 `setArchitecture`，保留原图和历史；工程导入在 IDB 写入前校验建筑几何与家具。两种工程格式均保留专业结构与合法家具缩放；完整 `.home3d` 另保留原图与引用资源。
 - 统一比例校准同时缩放梯段平面与家具，保留竖向高度并更新尺寸冲突；不分轴拉伸图纸。`ledge` 不生成普通地板或家具；未知构件/高度保留提示。
@@ -119,3 +124,5 @@ IndexedDB 键约定：
 - 识别服务上限 600 秒。普通测试模拟全部 AI 路由；真实调用按任务范围另行授权。`smoke:architecture`、`smoke:precision:ui` 使用公开合成 fixture；个人原图、文件名清单、人工真值、原始识别与工程证据不得发布，`.local/` 必须保持 Git 忽略。
 - 截图经真实 UI 按钮切换视角并等待相机稳定；HMR 后裸动态导入 runtime 可能取得另一份事件总线，不足以证明实际视角已切换。
 - 能力与验证边界见 `docs/precision-floorplan/README.md`；本地姊妹项目私有九图结果只作移植背景，不冒充 OpenHome3D 独立真实测试。发布前仍需本仓库 `check/check:ui/smoke:pages/companion:test/scan:public`。
+- 云端工程沿用完整 `.home3d` 包，入口为 `CloudProjects`，下载后必须显式确认再调用 `importCompleteProject`。Supabase 私有 `home3d-projects` 桶和 `home3d_projects` 表由 `docs/cloud-projects.sql` 初始化；匿名禁用、按账号隔离、Storage 文件不可变，当前被引用文件不可删除。保存先上传唯一文件，再以版本条件原子发布元数据，确认成功后才清理旧文件；响应丢失时保留新文件。桌面通过现有私有服务代理，不能把令牌交给渲染进程。普通检查 `smoke:cloud-projects` 使用本机 PostgreSQL/RLS 和模拟 HTTP，`smoke:auth:ui` 覆盖完整资源跨端打开及撤销；不得自动上传个人工程或调用真实 AI。
+- 远程 AI 为显式构建选项 `VITE_REMOTE_AI=true`，由 `dist:win:client` 开启，普通构建继续本机模式。`docs/remote-ai.sql` 的私有队列/文件按账号隔离；客户端不接收服务端密钥，桌面通过 `/api/remote-ai/*` 调用共享 SDK。`ai:worker` 使用 `.env.worker.local` 和受控专用 `CODEX_HOME`，只执行固定识图/渲染流程，禁止把任意客户端路径或 CLI 参数传入执行端；失去租约/取消/网络错误不能自动重试计费任务。`smoke:remote-ai` 实际执行 PostgreSQL/RLS 并模拟 Codex，`smoke:remote-ai:ui` 覆盖两端登录、结果核对、取消及无本机调用；常规检查不得启动真实 AI 任务。

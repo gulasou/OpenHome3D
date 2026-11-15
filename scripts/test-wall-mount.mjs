@@ -10,7 +10,7 @@ const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery
 try {
   const { useStore: store } = await vite.ssrLoadModule('/src/state/store.ts')
   const { useWallMountDraft } = await vite.ssrLoadModule('/src/state/wallMountDraft.ts')
-  const { WALL_MODELS, mountPose, resolveWallFurniture, mountSurfaces, mountAt, furnitureSize, blocksEye, canWallMount } = await vite.ssrLoadModule('/src/gen/wallMount.ts')
+  const { WALL_MODELS, mountPose, resolveWallFurniture, mountSurfaces, mountAt, furnitureSize, furnitureOverlaps, blocksEye, canWallMount } = await vite.ssrLoadModule('/src/gen/wallMount.ts')
   const manifest = JSON.parse(await readFile('src/assets/manifest.json','utf8'))
   for(const [id,spec] of Object.entries(WALL_MODELS)) {
     if(id.startsWith('builtin:'))continue
@@ -168,5 +168,16 @@ try {
   const old=JSON.parse(json);delete old.furniture[0].wallMount
   store.setState({home,furniture:[item],activeRoomId:'r'})
   assert.equal(s().importProject(JSON.stringify(old)),null);assert.equal(s().furniture[0].wallMount,undefined)
+  // Adding furniture next to a mounted piece picks clear floor instead of failing on the mounted footprint.
+  store.setState({ home, furniture: [mountPose(home, { ...item, wallMount: { ...mount, offset: 1.2, bottom: 1 } }, 3)], activeRoomId: 'r', wallHeight: 3, structureNotice: null })
+  const mountedTv = s().furniture[0]
+  s().addFurniture('builtin:sofa')
+  const addedSofa = s().furniture.find(f => f.modelId === 'builtin:sofa')
+  assert.ok(addedSofa, 'adding floor furniture must not fail because of a wall-mounted neighbour')
+  assert.ok(!furnitureOverlaps(home, addedSofa, mountedTv, s().furniture, 3), 'the first clear spot is used, not the room centre')
+  const huge = { id: 'upload:huge-test', name: 'Huge', kind: 'upload', brand: 'MY UPLOADS', type: 'OTHER', footprint: [8, 6], height: 4, wallMountConfig: null }
+  s().addUpload(huge)
+  s().addFurniture(huge.id)
+  assert.ok(s().furniture.some(f => f.modelId === huge.id), 'a model larger than the room is still added')
   console.log('Wall mount: walls, partitions, diagonal faces, door/window checks, height/overlap, state/history, copy preview, structural guards, layout and persistence passed')
 } finally { await vite.close() }

@@ -265,10 +265,6 @@ export default function CameraRig() {
           MIDDLE: THREE.MOUSE.DOLLY,
           RIGHT: THREE.MOUSE.PAN,
         }}
-        touches={{
-          ONE: panMode ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE,
-          TWO: THREE.TOUCH.DOLLY_PAN,
-        }}
         // 0.01 (not 0.15) so the 'top' preset is a true top-down view —
         // structure-edit handles/markers must not hide behind tall walls
         minPolarAngle={0.01}

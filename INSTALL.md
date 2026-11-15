@@ -1,5 +1,7 @@
 # INSTALL.md — OpenHome3D install runbook (for Codex)
 
+Windows desktop installer: see [Windows 桌面安装版](docs/windows-desktop.md). Build with `npm run dist:win`; packaged editing needs no separate Node.js installation. The following runbook is for the source/dev-server installation.
+
 > This runbook is written for Codex (or a similar coding agent). A human can
 > follow it too — every step is an explicit command with a completion check.
 

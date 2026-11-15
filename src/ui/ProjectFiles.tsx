@@ -4,6 +4,7 @@ import { useStore } from '../state/store'
 import { exportCompleteProject, importCompleteProject } from '../lib/projectPackage'
 import { useUI } from './uiStore'
 import { GhostButton, PrimaryButton } from './components'
+import CloudProjects from './CloudProjects'
 
 function download(json: string, filename: string) {
   const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
@@ -70,6 +71,7 @@ export default function ProjectFiles() {
         }} />
       </div>
       <p className="caption">工程包含全部装修方案、模型和照片<br />Project includes all designs, models and photos</p>
+      <CloudProjects />
     </div>
     {(busy || pending || lightExport) && createPortal(
       <div className="modal-overlay higher" data-modal="">

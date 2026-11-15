@@ -48,6 +48,8 @@ try {
   await page.waitForSelector('.upload-panel', { hidden: true, timeout: 60000 })
   await page.waitForSelector('.mb-grid .card')
   await page.click('.mb-grid .card')
+  await page.waitForSelector('dialog[data-modal] .plan-dialog-actions .btn-primary')
+  await page.click('dialog[data-modal] .plan-dialog-actions .btn-primary')
   await page.waitForSelector('.mb-grid', { hidden: true, timeout: 60000 })
   const waitModel = () => page.waitForFunction(() => {
     const id = window.__store.getState().furniture[0]?.id

@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware'
 import { generateLayout } from '../gen/layout'
 import { getRoomType, typeDefaults } from '../gen/roomTypes'
 import { buildHome } from '../gen/templates'
-import { boxAt, clamp, clampToRoom } from '../lib/geom'
+import { boxAt, clamp, clampToRoom, fitsInRoom, quantize } from '../lib/geom'
 import { randomSeed, rngFrom, uid } from '../lib/prng'
 import {
   doorZonesFor,
@@ -161,7 +161,7 @@ export interface HGState extends StructureSettings {
   setExtras: (n: number) => void
   setMoveGrid: (n: number) => void
   setProjection: (p: Projection) => void
-  addFurniture: (modelId: string, at?: [number, number]) => void
+  addFurniture: (modelId: string, at?: [number, number], dimensions?: [number, number, number]) => boolean
   removeFurniture: (id: string) => void
   duplicateFurniture: (id: string) => void
   mountFurniture: (id: string, mount: WallMount, copy?: boolean) => boolean
@@ -265,6 +265,64 @@ function reclampInstance(inst: FurnitureInstance, home: HomeDef): FurnitureInsta
       room.rect.d,
     ),
   }
+}
+
+/** First legal spot for a newly added piece, nearest to the room center; a 90° turn is tried when it is the only way in. With `clear` it must also miss every existing piece. */
+function addPosition(
+  home: HomeDef,
+  room: RoomDef,
+  inst: FurnitureInstance,
+  all: FurnitureInstance[],
+  height: number,
+  clear: boolean,
+): { position: [number, number]; rotationY: number } | null {
+  const def = getModel(inst.modelId)
+  if (!def) return null
+  const [w, d] = footprintOf(def, inst.params, inst.scale, inst.dimensions)
+  const siblings = clear ? all.filter((item) => item.roomId === room.id) : []
+  const step = Math.max(0.1, Math.min(room.rect.w, room.rect.d) / 40)
+  const points: [number, number][] = [[0, 0]]
+  for (let z = -room.rect.d / 2 + step / 2; z < room.rect.d / 2; z += step)
+    for (let x = -room.rect.w / 2 + step / 2; x < room.rect.w / 2; x += step) points.push([quantize(x), quantize(z)])
+  points.sort((a, b) => a[0] * a[0] + a[1] * a[1] - (b[0] * b[0] + b[1] * b[1]))
+  for (const rotationY of [0, Math.PI / 2]) {
+    const size = boxAt(0, 0, w, d, rotationY)
+    if (size.w > room.rect.w || size.d > room.rect.d) continue
+    const candidate = { ...inst, rotationY }
+    for (const [x, z] of points) {
+      const placed = { ...candidate, position: [x, z] as [number, number] }
+      if (!(home.architecture
+        ? architecturalFurnitureFits(home, placed)
+        : fitsInRoom(boxAt(x, z, w, d, rotationY), room.rect.w, room.rect.d))) continue
+      if (siblings.some((other) => furnitureOverlaps(home, placed, other, all, height))) continue
+      return { position: [x, z], rotationY }
+    }
+  }
+  return null
+}
+
+/** Largest add scale (≤1) that still reaches a legal spot; an imported model larger than the room is fitted in rather than rejected. */
+function fitAddScale(
+  home: HomeDef,
+  room: RoomDef,
+  inst: FurnitureInstance,
+  all: FurnitureInstance[],
+  height: number,
+): { scale: number; position: [number, number]; rotationY: number } | null {
+  let best: { scale: number; position: [number, number]; rotationY: number } | null = null
+  const attempt = (scale: number) => {
+    const spot = addPosition(home, room, { ...inst, scale }, all, height, true)
+      ?? addPosition(home, room, { ...inst, scale }, all, height, false)
+    if (spot) best = { scale, ...spot }
+    return !!spot
+  }
+  if (!attempt(0.1)) return null
+  let lo = 0.1, hi = 1
+  for (let i = 0; i < 6; i++) {
+    const mid = (lo + hi) / 2
+    if (attempt(mid)) lo = mid; else hi = mid
+  }
+  return best
 }
 
 /** Lightweight project-file schema version (see exportProject/importProject). */
@@ -376,7 +434,7 @@ export const useStore = create<HGState>()(
         if (patch.home || patch.furniture || patch.wallHeight !== undefined) {
           try {
             const source = patch.furniture ?? before.furniture
-            const furniture = resolveWallFurniture(nextHome, source, patch.wallHeight ?? before.wallHeight)
+            const furniture = resolveWallFurniture(nextHome, source, patch.wallHeight ?? before.wallHeight, [], before.furniture)
             if (furniture !== source) patch = { ...patch, furniture }
           } catch (error) {
             rawSet({ structureNotice: error instanceof Error ? error.message : '壁挂家具位置无效' })
@@ -1071,12 +1129,12 @@ export const useStore = create<HGState>()(
 
         setProjection: (p) => set({ projection: p }),
 
-        addFurniture: (modelId, at) => {
+        addFurniture: (modelId, at, dimensions) => {
           const def = getModel(modelId)
-          if (!def) return
+          if (!def || (dimensions && !validFurnitureDimensions(dimensions))) return false
           const s = get()
           const room = roomById(s.home, s.activeRoomId) ?? s.home.rooms[0]
-          if (!room) return
+          if (!room) return false
           const inst: FurnitureInstance = {
             id: uid(),
             roomId: room.id,
@@ -1088,12 +1146,41 @@ export const useStore = create<HGState>()(
             scale: 1,
             source: 'manual',
           }
-          inst.position = s.home.architecture ? [at?.[0] ?? 0, at?.[1] ?? 0] : clampedPosition(inst, at?.[0] ?? 0, at?.[1] ?? 0, room.rect.w, room.rect.d)
-          if (s.home.architecture && !at) {
-            const position = findArchitecturalPosition(s.home, inst)
-            if (position) inst.position = position
+          // An explicit size is honoured exactly; only an untouched add is fitted to the room.
+          if (dimensions) inst.dimensions = [...dimensions] as [number, number, number]
+          if (at) {
+            // An explicit drop point is honoured; everything else is placed on the first clear spot.
+            inst.position = s.home.architecture ? [at[0], at[1]] : clampedPosition(inst, at[0], at[1], room.rect.w, room.rect.d)
+          } else {
+            let spot = addPosition(s.home, room, inst, s.furniture, s.wallHeight, true)
+              ?? addPosition(s.home, room, inst, s.furniture, s.wallHeight, false)
+            if (!spot && dimensions) {
+              rawSet({ structureNotice: '此尺寸放不进当前房间，请调小长宽高或换一个房间 / This size does not fit this room' })
+              return false
+            }
+            if (!spot) {
+              // An oversized import is fitted into the room instead of being rejected by the floor check.
+              const fitted = fitAddScale(s.home, room, inst, s.furniture, s.wallHeight)
+              if (fitted) {
+                inst.scale = fitted.scale
+                spot = fitted
+              } else if (s.home.architecture) {
+                inst.position = findArchitecturalPosition(s.home, inst) ?? inst.position
+              } else {
+                inst.position = clampedPosition(inst, 0, 0, room.rect.w, room.rect.d)
+              }
+            }
+            if (spot) {
+              inst.position = spot.position
+              inst.rotationY = spot.rotationY
+            }
           }
-          set({ furniture: [...s.furniture, inst], selectedId: inst.id })
+          const patch: Partial<HGState> = { furniture: [...s.furniture, inst], selectedId: inst.id }
+          if (inst.scale < 1) {
+            patch.structureNotice = `模型超出可用空间，已等比缩小到 ${Math.round(inst.scale * 100)}% 放入房间（可在选中面板调整尺寸） / Scaled to ${Math.round(inst.scale * 100)}% to fit`
+          }
+          set(patch)
+          return get().furniture.some((item) => item.id === inst.id)
         },
 
         removeFurniture: (id) => {

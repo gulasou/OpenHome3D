@@ -1,5 +1,7 @@
 node_modules
 dist
+dist-desktop/
+release/
 .port
 .dev-server.pid
 openhome3d-dev.log
@@ -12,3 +14,8 @@ tmp
 
 # Private local floor-plan images, generated projects and test evidence
 .local/
+
+# Local API credentials
+.env
+.env.*
+!.env.example

@@ -49,7 +49,7 @@ const inspect = page => page.evaluate(() => {
   return { walls, other }
 })
 try {
-  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844, isMobile: true, hasTouch: true }, { width: 844, height: 390, isMobile: true, hasTouch: true }].filter(v => !process.env.DESKTOP_ONLY || !v.isMobile)) {
+  for (const viewport of [{ width: 1440, height: 1000 }]) {
     const context = await browser.createBrowserContext(), page = await context.newPage()
     try {
       await page.setViewport(viewport)
@@ -71,7 +71,7 @@ try {
       }))
       const paths = images.map((_, i) => resolve(output, `pattern-${i}.png`))
       for (let i = 0; i < paths.length; i++) await writeFile(paths[i], Buffer.from(images[i].split(',')[1], 'base64'))
-      if (!viewport.hasTouch) {
+      {
         const formats = await page.evaluate(async () => {
           const { prepareWallTexture } = await import('/src/lib/wallTexture.ts')
           const c = document.createElement('canvas'); c.width = 32; c.height = 16
@@ -134,7 +134,7 @@ try {
         await (await page.$('[aria-label="上传墙面贴图"]')).uploadFile(bad)
         await page.waitForSelector('.wall-texture-control [role="alert"]')
         assert.deepEqual(await ref(page), second)
-        if (!viewport.hasTouch) {
+        {
           const large = resolve(output, 'oversize.png'); await writeFile(large, Buffer.alloc(10 * 1024 * 1024 + 1))
           await (await page.$('[aria-label="上传墙面贴图"]')).uploadFile(large)
           await page.waitForFunction(() => document.querySelector('.wall-texture-control [role="alert"]')?.textContent.includes('10 MB'))
@@ -180,7 +180,7 @@ try {
       assert.equal(await page.evaluate(() => localStorage.getItem('openhome3d').includes('data:image')), false)
       await page.reload({ waitUntil: 'networkidle0' }); await ready(page)
       assert.ok((await inspect(page)).walls.length > 0)
-      if (!viewport.hasTouch) {
+      {
         const capture = await page.evaluate(async () => {
           const { tourRooms, suggestViewpoint } = await import('/src/lib/panorama.ts'), { generatePanoramaTour } = await import('/src/three/runtime.ts')
           const s = window.__store.getState(), room = tourRooms(s.home, s.wallHeight)[0], at = suggestViewpoint(s.home, s.furniture, room), gl = window.__three.get().gl, original = gl.render

@@ -215,7 +215,7 @@ export default function PlanFurnitureEditor({ home, image, opacity, furniture, o
     </PlanTrace>
     <details className="plan-furniture-library" open>
       <summary>平面家具库 Plan furniture</summary>
-      <p className="caption">拖动线稿添加 · 点击也可放置<br/>手机可在名称处滑动列表</p>
+      <p className="caption">拖动线稿添加 · 点击也可放置</p>
       <div className="plan-furniture-tools">
         <input className="input" aria-label="搜索 2D 家具" placeholder="搜索家具 Search…" value={search} onChange={event => setSearch(event.target.value)}/>
         <select className="input" aria-label="2D 家具分类" value={category} onChange={event => setCategory(event.target.value)}>
@@ -230,7 +230,6 @@ export default function PlanFurnitureEditor({ home, image, opacity, furniture, o
             onPointerDown={event => {
               if (event.button !== 0 || !event.isPrimary || gesture.current || catalogDrag.current) return
               suppressClick.current = false
-              if (event.pointerType === 'touch' && !(event.target as Element).closest('.plan-furniture-preview')) return
               catalogDrag.current = { pointerId: event.pointerId, modelId: model.id, start: [event.clientX, event.clientY], moved: false }
               event.currentTarget.setPointerCapture(event.pointerId)
             }} onPointerMove={catalogMove} onPointerUp={catalogEnd} onPointerCancel={catalogEnd} onLostPointerCapture={catalogEnd}

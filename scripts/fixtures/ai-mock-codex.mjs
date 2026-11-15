@@ -9,14 +9,15 @@ const config = JSON.parse(readFileSync(join(root, 'config.json'), 'utf8'))
 const events = join(root, 'events.jsonl')
 const record = (event) => appendFileSync(events, `${JSON.stringify(event)}\n`)
 const args = process.argv.slice(2)
+const command = args.find(arg => ['--version', 'login', 'exec'].includes(arg))
 
-if (args[0] === '--version') {
+if (command === '--version') {
   record({ type: 'version' })
   console.log(`codex-cli ${config.version ?? '0.153.4'}`)
   process.exit(0)
 }
 
-if (args[0] === 'login') {
+if (command === 'login') {
   record({ type: 'login' })
   if (config.loginBarrier) {
     // Both preflight probes must be in progress before either may complete.
@@ -30,9 +31,9 @@ if (args[0] === 'login') {
   process.exit(config.loginExit ?? 0)
 }
 
-if (args[0] !== 'exec') throw new Error(`unexpected command: ${args[0]}`)
+if (command !== 'exec') throw new Error(`unexpected command: ${args[0]}`)
 const cwd = args[args.indexOf('-C') + 1]
-record({ type: 'exec', cwd, args })
+record({ type: 'exec', cwd, args, hasWorkerSecret: !!process.env.SUPABASE_SERVICE_ROLE_KEY })
 if (args.includes('--ephemeral')) {
   await delay(config.execDelay ?? 0)
   const plan = { overall: { widthM: 5, depthM: 4 }, rooms: [{ name: 'Living', type: 'living', x: 0, y: 0, w: 5, d: 4 }], doors: [], windows: [] }

@@ -215,6 +215,12 @@ try {
   assert.equal(s().planImageKey, null, 'JSON import clears unrelated original plan')
   s().undo()
   assert.equal(s().planImageUrl, imageB)
+  // The add-size dialog passes explicit width/height/depth (metres) for the new instance.
+  store.setState({ furniture: [] })
+  assert.equal(s().addFurniture('builtin:sofa', undefined, [1.2, 0.9, 0.6]), true)
+  assert.deepEqual(s().furniture[0].dimensions, [1.2, 0.9, 0.6])
+  assert.equal(s().addFurniture('builtin:sofa', undefined, [50, 1, 50]), false, 'a size larger than the room is rejected instead of shrunk')
+  assert.equal(s().furniture.length, 1)
   const persisted = JSON.parse(memory.get(store.persist.getOptions().name)).state
   assert.equal('planImageUrl' in persisted, false, 'image bytes must not enter localStorage')
   assert.equal('canUndo' in persisted, false, 'history must not persist')

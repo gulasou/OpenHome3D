@@ -8,7 +8,7 @@ This update ports the precision floor-plan milestone and the native modal import
 - Pixel geometry converts once to meters. A verified distance calibrates scale uniformly; uncertain dimensions and inferred heights remain visible. Structural and furniture validation share the same geometry, and project save/open plus undo/redo preserve the imported structure.
 - Furniture matching uses recognized type, dimensions and orientation, validates the usable polygon and obstacles, and reports unmatched or adjusted pieces. Bay ledges and voids are not ordinary furniture floors.
 - Recognition and render orchestration explicitly select `gpt-6-astra`; `scripts/ai-config.mjs` sets recognition to `medium` and render orchestration to `high`. Actual image generation still uses `image_gen`. CLI compatibility and login preflight remain in place; the recognition timeout is 600 seconds.
-- Choosing an image opens a cancellable native modal. Success automatically opens the source/geometry review; only **Import** atomically replaces the scene and image. Cancel/Escape invalidates late replies. Import failure retains the draft with an in-dialog error. Source-image viewing has Close/Escape, focus isolation and full-image fitting on desktop and mobile.
+- Choosing an image opens a cancellable native modal. Success automatically opens the source/geometry review; only **Import** atomically replaces the scene and image. Cancel/Escape invalidates late replies. Import failure retains the draft with an in-dialog error. Source-image viewing has Close/Escape, focus isolation and full-image fitting on desktop.
 
 ## Validation and provenance
 
@@ -17,7 +17,7 @@ OpenHome3D must be validated independently after the complete port. Current sync
 | Check | This synchronization |
 | --- | --- |
 | `npm run check` | Passed independently in OpenHome3D: build, 205 layout checks, editor/state/camera regressions, 21 mocked AI checks, 23 architectural geometry checks, 37 import checks, architectural state and invalid-input acceptance cases. |
-| `npm run check:ui` (including `smoke:precision:ui`) | Passed: UI, interactions, portable projects, mocked AI flow, clean overflow audit, and precision import at 1600×1000, 390×844 and 390×500. |
+| `npm run check:ui` (including `smoke:precision:ui`) | Passed: UI, interactions, portable projects, mocked AI flow, clean overflow audit, and precision import at 1600×1000. |
 | `npm run smoke:pages` | Passed: Pages build, subpath assets, loaded scene, local-only AI message, disabled AI actions, no API calls or browser errors. |
 | `npm run companion:test` | Passed: 12 tests, zero failures. |
 | `npm run scan:public` | Passed: 170 text/source files clean; personal images and real recognition artifacts excluded. |
