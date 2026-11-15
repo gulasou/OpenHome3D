@@ -77,7 +77,7 @@ export default function CloudAccountMenu() {
     if (['register', 'password'].includes(mode) && password !== confirm) throw new Error('两次密码不一致')
     if (mode === 'register') {
       await registerAccount({ email, password, nickname, remember })
-      changeMode('verify'); sent(); setNotice('请查收注册验证码邮件，验证后即可登录。')
+      changeMode('verify'); sent(); setNotice('注册请求已提交。若该邮箱尚未注册，请查收注册验证码邮件；若已经注册，请登录或找回密码，重复注册不会修改原密码。')
     } else if (mode === 'login') signedIn(await loginAccount({ email, password, remember }))
     else if (mode === 'verify') signedIn(await verifyAccount({ email, token, remember }))
     else if (mode === 'recover') {
@@ -92,6 +92,7 @@ export default function CloudAccountMenu() {
   })
   const user = status.user
   const titles: Record<Mode, string> = { login: '登录 Sign in', register: '注册 Register', verify: '验证邮箱 Verify email', recover: '找回密码 Recover', 'recovery-code': '验证恢复码 Verify code', password: '设置新密码 Reset password' }
+  const backButton = <GhostButton disabled={busy} onClick={() => void work(async () => { await cancelRecovery(); changeMode('login') })}>返回登录 Back</GhostButton>
   return <>
     <div className="account-menu">
       <button type="button" className="account-toggle" onClick={() => { setOpen(true); setError(''); void refresh() }}>
@@ -115,7 +116,7 @@ export default function CloudAccountMenu() {
       </> : <>
         {(['login', 'register'] as Mode[]).includes(mode) ? <div className="account-tabs" role="tablist">
           {(['login', 'register'] as const).map(tab => <button key={tab} type="button" role="tab" disabled={busy} aria-selected={mode === tab} className={mode === tab ? 'active' : ''} onClick={() => changeMode(tab)}>{titles[tab]}</button>)}
-        </div> : <><p>{titles[mode]}</p><GhostButton disabled={busy} onClick={() => void work(async () => { await cancelRecovery(); changeMode('login') })}>返回登录 Back</GhostButton></>}
+        </div> : <><p>{titles[mode]}</p>{!['verify', 'recovery-code'].includes(mode) && backButton}</>}
         <label className="lbl">邮箱 Email<input className="input" aria-label="邮箱 Email" type="email" autoComplete="username" spellCheck={false} autoCapitalize="none" disabled={busy || !['login', 'register', 'recover'].includes(mode)} value={email} onChange={e => setEmail(e.target.value)} /></label>
         {['login', 'register', 'password'].includes(mode) && <label className="lbl">{mode === 'password' ? '新密码 New password' : '密码 Password'}<input className="input" aria-label="密码 Password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} maxLength={128} disabled={busy} value={password} onChange={e => setPassword(e.target.value)} /></label>}
         {['register', 'password'].includes(mode) && <label className="lbl">确认密码 Confirm password<input className="input" aria-label="确认密码 Confirm password" type="password" autoComplete="new-password" maxLength={128} disabled={busy} value={confirm} onChange={e => setConfirm(e.target.value)} /></label>}
@@ -123,7 +124,11 @@ export default function CloudAccountMenu() {
         {['verify', 'recovery-code'].includes(mode) && <>
           <label className="lbl">邮件验证码 Code<input className="input" aria-label="邮件验证码 Code" autoComplete="one-time-code" inputMode="numeric" maxLength={8} disabled={busy} value={token} onChange={e => setToken(e.target.value.replace(/\D/g, ''))} /></label>
           <p className="caption">请完整输入邮件中的 6–8 位数字验证码。</p>
-          <GhostButton disabled={busy || remaining > 0 || !status.available} onClick={() => void sendAgain()}>{remaining ? `${remaining} 秒后可重发` : '重新发送验证码 Resend'}</GhostButton>
+          <div className="btn-row">
+            <GhostButton disabled={busy || remaining > 0 || !status.available} onClick={() => void sendAgain()}>{remaining ? `${remaining} 秒后可重发` : '重新发送验证码 Resend'}</GhostButton>
+            {backButton}
+          </div>
+          {mode === 'verify' && <GhostButton disabled={busy} onClick={() => changeMode('recover')}>收不到验证码？找回密码</GhostButton>}
         </>}
         {['login', 'register', 'verify'].includes(mode) && <Checkbox label="记住登录 Keep me signed in" checked={remember} onChange={setRemember} />}
         {mode === 'login' && <GhostButton disabled={busy || !CLOUD_ACCOUNT} onClick={() => changeMode('recover')}>忘记密码 Forgot password</GhostButton>}

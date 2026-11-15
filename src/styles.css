@@ -1922,3 +1922,9 @@ textarea.input:focus,
 .walk-status { min-height:2.5em; overflow-wrap:anywhere; }
 .walk-dialog .plan-dialog-actions { display:grid; grid-template-columns:1.3fr 1fr 1fr 1.3fr; }
 .walk-dialog .plan-dialog-actions button { min-width:0; }
+.cloud-project-entry { margin-top: 8px; }
+.cloud-project-dialog { width: min(800px, 92vw); }
+.cloud-project-list { display: grid; gap: 12px; margin: 12px 0; }
+.cloud-project-card { border: 2px solid var(--ink); padding: 12px; display: grid; gap: 8px; overflow-wrap: anywhere; }
+.cloud-project-card .btn-row { flex-wrap: wrap; }
+.cloud-project-action { display: grid; gap: 12px; }

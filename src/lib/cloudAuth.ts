@@ -1,5 +1,6 @@
 import { createClient, type SupportedStorage, type User } from '@supabase/supabase-js'
 import { validateCloudConfig, type CloudConfig } from './accountConfig'
+import { createCloudProjects } from './cloudProjects'
 export { validateCloudConfig } from './accountConfig'
 
 export interface AccountProfile { id: string; email: string; nickname: string }
@@ -8,20 +9,24 @@ export class AccountError extends Error {
   constructor(message: string, public status = 400, public code = 'error') { super(message); this.name = 'AccountError' }
 }
 
-function check(error: { code?: string; status?: number } | null) {
+function check(error: { code?: string; status?: number } | null, mail = false) {
   if (!error) return
-  const code = error.code ?? 'error'
+  const code = error.code && /^[a-z0-9_]{1,64}$/.test(error.code) ? error.code : 'error'
   const messages: Record<string, string> = {
     email_not_confirmed: '邮箱尚未验证，请输入验证码或重新发送验证邮件',
-    invalid_credentials: '邮箱或密码错误', otp_expired: '验证码错误、已使用或已过期，请检查或重新发送',
+    invalid_credentials: '邮箱或密码错误。请使用“忘记密码”重设；重复注册不会修改原密码。', otp_expired: '验证码错误、已使用或已过期，请检查或重新发送',
     email_address_invalid: '请输入有效邮箱', email_address_not_authorized: '发信服务尚未配置，请联系管理员',
     weak_password: '密码不符合要求，请使用至少 8 个字符并符合服务端密码规则',
     user_already_exists: '该邮箱已注册，请登录或找回密码',
     over_email_send_rate_limit: '邮件发送过于频繁，请稍后重试', over_request_rate_limit: '请求过于频繁，请稍后重试',
     same_password: '新密码不能与原密码相同',
+    network_error: '无法连接账号服务，请检查网络后重试',
   }
   const status = error.status && error.status >= 400 && error.status <= 599 ? error.status : 503
-  throw new AccountError(messages[code] ?? (status === 429 ? '请求过于频繁，请稍后重试' : '账号服务暂时不可用，请检查网络或稍后重试'), status, messages[code] ? code : 'error')
+  const detail = `HTTP ${status}${code === 'error' ? '' : ` / ${code}`}`
+  const fallback = mail ? `验证码邮件请求失败（${detail}），请管理员检查 Supabase Auth 日志、SMTP 配置及发信额度。`
+    : `账号服务暂时不可用（${detail}），请检查网络或稍后重试。`
+  throw new AccountError(messages[code] ?? (status === 429 ? '请求过于频繁，请稍后重试' : fallback), status, code)
 }
 
 const emailOf = (value: string) => {
@@ -41,7 +46,7 @@ export function createCloudAccount(config: CloudConfig, storage: AccountStorage,
   try { validateCloudConfig(config) } catch { throw new AccountError('在线账号配置无效，请检查 HTTPS 项目地址和公开客户端 Key', 503, 'configuration') }
   const options = { auth: { storage, storageKey: `home3d-auth-${new URL(config.url).hostname}`, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     global: { fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-      try { return await fetcher(input, { ...init, credentials: 'omit', signal: AbortSignal.timeout(15_000) }) }
+      try { return await fetcher(input, { ...init, credentials: 'omit', signal: AbortSignal.timeout(String(input).includes('/storage/v1/') ? 120_000 : 15_000) }) }
       catch { return new Response('{"code":"network_error","msg":"Account service unavailable"}', { status: 503 }) }
     } } }
   const client = createClient(config.url, config.key, options)
@@ -49,6 +54,7 @@ export function createCloudAccount(config: CloudConfig, storage: AccountStorage,
   const recovery = createClient(config.url, config.key, { ...options, auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'home3d-recovery' } })
   let recoveryVerified = false
   return {
+    projects: createCloudProjects(client),
     async init() { await client.auth.initialize() },
     async status() {
       const session = await client.auth.getSession()
@@ -67,7 +73,7 @@ export function createCloudAccount(config: CloudConfig, storage: AccountStorage,
     async register({ email, password, nickname = '' }: { email: string; password: string; nickname?: string; remember?: boolean }) {
       email = emailOf(email)
       const { data, error } = await client.auth.signUp({ email, password: passwordOf(password), options: { data: { nickname: nicknameOf(nickname, email) } } })
-      check(error)
+      check(error, true)
       if (data.session) { await client.auth.signOut({ scope: 'local' }); throw new AccountError('账号服务必须开启邮箱确认，请联系管理员', 503, 'configuration') }
       return { user: null, verificationRequired: true as const }
     },
@@ -88,11 +94,11 @@ export function createCloudAccount(config: CloudConfig, storage: AccountStorage,
       if (!data.user?.email_confirmed_at) throw new AccountError('邮箱尚未验证', 401, 'email_not_confirmed')
       return profile(data.user)
     },
-    async resend({ email }: { email: string }) { check((await client.auth.resend({ type: 'signup', email: emailOf(email) })).error) },
+    async resend({ email }: { email: string }) { check((await client.auth.resend({ type: 'signup', email: emailOf(email) })).error, true) },
     async recover({ email }: { email: string }) {
       recoveryVerified = false
       await recovery.auth.signOut({ scope: 'local' })
-      check((await recovery.auth.resetPasswordForEmail(emailOf(email))).error)
+      check((await recovery.auth.resetPasswordForEmail(emailOf(email))).error, true)
     },
     async verifyRecovery({ email, token }: { email: string; token: string }) {
       recoveryVerified = false

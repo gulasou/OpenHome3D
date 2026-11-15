@@ -52,6 +52,8 @@ The image on the right is an example repaint from the scene on the left. Generat
 
 **邮箱账号 / Email accounts**：网页版与 Windows 桌面版支持可选的在线邮箱注册、验证码验证、密码登录及找回密码。需先配置同一 Supabase 项目与正式发信服务，见 [配置和使用说明](docs/email-account.md)。未配置时网页提示服务未配置，桌面仍可使用旧本机账号；登录不会同步工程或 AI 密钥。
 
+**云端工程 / Cloud projects**：登录后可手动保存完整工程、跨设备打开、重命名和删除，保留上传模型、贴图与全部装修方案。需先在 Supabase SQL Editor 执行 [初始化 SQL](docs/cloud-projects.sql)，详见 [使用说明](docs/cloud-projects.md)。文件私有且按账号隔离，单个工程上限 50 MB；本地保存继续可用，AI 密钥和渲染历史不上传。
+
 ### Try it now — no installation
 
 Open the [live browser demo](https://yuyou-dev.github.io/OpenHome3D/). It includes the complete manual designer; local AI features are intentionally unavailable on the static site.

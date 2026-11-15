@@ -1,4 +1,5 @@
 import type { createCloudAccount } from './cloudAuth'
+import type { CloudProject } from './cloudProjects'
 
 export const DESKTOP_ACCOUNT = import.meta.env.MODE === 'desktop'
 const config = { url: String(import.meta.env.VITE_SUPABASE_URL ?? '').trim(), key: String(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '').trim() }
@@ -109,6 +110,27 @@ export async function cancelRecovery() {
   if (!CLOUD_ACCOUNT) return
   if (!DESKTOP_ACCOUNT) return (await browserCloud()).cancelRecovery()
   await request('/api/auth/recovery/cancel', { method: 'POST', body: '{}' })
+}
+
+type ProjectOperations = ReturnType<typeof createCloudAccount>['projects']
+async function projectRequest<T>(operation: string, input: unknown): Promise<T> {
+  if (!CLOUD_ACCOUNT) throw new Error('请先配置并登录在线邮箱账号，本机账号不支持云端工程')
+  return (await request(`/api/projects/${operation}`, { method: 'POST', body: JSON.stringify(input) })).result as T
+}
+export async function listCloudProjects(input: Parameters<ProjectOperations['list']>[0]): Promise<CloudProject[]> {
+  return DESKTOP_ACCOUNT ? projectRequest('list', input) : (await browserCloud()).projects.list(input)
+}
+export async function downloadCloudProject(input: Parameters<ProjectOperations['download']>[0]) {
+  return DESKTOP_ACCOUNT ? projectRequest<Awaited<ReturnType<ProjectOperations['download']>>>('download', input) : (await browserCloud()).projects.download(input)
+}
+export async function saveCloudProject(input: Parameters<ProjectOperations['save']>[0]) {
+  return DESKTOP_ACCOUNT ? projectRequest<Awaited<ReturnType<ProjectOperations['save']>>>('save', input) : (await browserCloud()).projects.save(input)
+}
+export async function renameCloudProject(input: Parameters<ProjectOperations['rename']>[0]) {
+  return DESKTOP_ACCOUNT ? projectRequest<CloudProject>('rename', input) : (await browserCloud()).projects.rename(input)
+}
+export async function deleteCloudProject(input: Parameters<ProjectOperations['remove']>[0]) {
+  return DESKTOP_ACCOUNT ? projectRequest<Awaited<ReturnType<ProjectOperations['remove']>>>('delete', input) : (await browserCloud()).projects.remove(input)
 }
 
 export const maskEmail = (email: string) => {

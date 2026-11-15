@@ -75,6 +75,45 @@ test('register → verify → login on two devices, profile, reset and error iso
   } finally { one.close(); two.close() }
 })
 
+test('re-registering an existing email never changes its password; recovery restores cross-device login', async () => {
+  const service = accountService({ codeLength: 8 })
+  const one = createCloudAccount(config, memory(), service.fetch), two = createCloudAccount(config, memory(), service.fetch)
+  const replacement = 'new confirmed password 123'
+  try {
+    await one.register({ email, password })
+    const first = await one.verify({ email, token: '11111111' })
+    await one.logout()
+    assert.deepEqual(await two.register({ email, password: replacement }), { user: null, verificationRequired: true })
+    assert.equal((await two.status()).user, null)
+    await assert.rejects(two.login({ email, password: replacement }), /重复注册不会修改原密码/)
+    assert.equal((await one.login({ email, password })).id, first.id)
+    await one.logout()
+    await two.recover({ email }); await two.verifyRecovery({ email, token: '22222222' })
+    await two.resetPassword({ password: replacement })
+    assert.equal((await two.status()).user, null, 'recovery does not sign in before password reset')
+    assert.equal((await one.login({ email, password: replacement })).id, first.id)
+    assert.equal((await two.login({ email, password: replacement })).id, first.id)
+  } finally { one.close(); two.close() }
+})
+
+test('mail failures preserve a safe error code and status without exposing SMTP details', async () => {
+  const service = accountService()
+  const fetcher = async (input, init) => /\/auth\/v1\/(signup|recover|resend)/.test(String(input))
+    ? new Response(JSON.stringify({ code: 'unexpected_failure', msg: 'private SMTP credentials and diagnostic' }), { status: 500, headers: { 'x-supabase-api-version': '2024-01-01' } })
+    : service.fetch(input, init)
+  const account = createCloudAccount(config, memory(), fetcher)
+  try {
+    for (const operation of [() => account.register({ email, password }), () => account.resend({ email }), () => account.recover({ email })]) {
+      await assert.rejects(operation(), error => {
+        assert.equal(error.code, 'unexpected_failure'); assert.equal(error.status, 500)
+        assert.match(error.message, /HTTP 500/); assert.match(error.message, /SMTP/)
+        assert.doesNotMatch(error.message, /private SMTP credentials/)
+        return true
+      })
+    }
+  } finally { account.close() }
+})
+
 test('email confirmation cannot be silently disabled in the hosted service', async () => {
   const service = accountService(); service.setInstantConfirm(true)
   const account = createCloudAccount(config, memory(), service.fetch)

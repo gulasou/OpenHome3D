@@ -19,13 +19,13 @@ function sendJson(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
   res.end(JSON.stringify(body))
 }
-function readJsonBody(req) {
+function readJsonBody(req, limit = AUTH_BODY_LIMIT) {
   return new Promise((accept, reject) => {
     let size = 0
     const chunks = []
     req.on('data', chunk => {
       size += chunk.length
-      if (size > AUTH_BODY_LIMIT) { reject(new AuthError('请求内容过大 / Request too large', 413, 'too-large')); req.destroy(); return }
+      if (size > limit) { reject(new AuthError('请求内容过大 / Request too large', 413, 'too-large')); req.destroy(); return }
       chunks.push(chunk)
     })
     req.on('end', () => {
@@ -113,6 +113,19 @@ export async function startDesktopServer({ root, dataDir, apiFactory = aiApi, en
       if (!(req.headers.cookie || '').split(/;\s*/).includes(cookie)) return fail(401)
       if ((req.headers.origin && req.headers.origin !== origin) || req.headers['sec-fetch-site'] === 'cross-site') return fail(403)
       if (req.method === 'POST' && !req.headers['content-type']?.startsWith('application/json')) return fail(415)
+      if (pathname.startsWith('/api/projects/')) {
+        if (!cloudMode || authUnavailable) return sendJson(res, 503, { ok: false, error: '请先配置在线账号服务' })
+        const operation = { '/api/projects/list': 'list', '/api/projects/download': 'download', '/api/projects/save': 'save',
+          '/api/projects/rename': 'rename', '/api/projects/delete': 'remove' }[pathname]
+        if (req.method !== 'POST' || !operation) return fail(405)
+        try {
+          const body = await readJsonBody(req, operation === 'save' ? 100 * 1024 * 1024 + 4096 : AUTH_BODY_LIMIT)
+          return sendJson(res, 200, { ok: true, result: await auth.projects[operation](body) })
+        } catch (error) {
+          const known = error instanceof AuthError || error.name === 'CloudProjectError'
+          return sendJson(res, known ? error.status : 500, { ok: false, code: known ? error.code : 'error', error: known ? error.message : '云端工程操作失败，本机工程仍保留' })
+        }
+      }
       try {
         const env = { ...baseEnv }
         const config = parseEnv(readFileSync(configFile, 'utf8'))

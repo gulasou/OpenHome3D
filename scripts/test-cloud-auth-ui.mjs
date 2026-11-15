@@ -8,13 +8,14 @@ import { resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchBrowser } from './lib/browser.mjs'
 import { startDesktopServer } from '../desktop/server.mjs'
-import { accountService } from './fixtures/account-service.mjs'
+import { cloudProjectService } from './fixtures/cloud-project-service.mjs'
+import { exerciseCloudProjects } from './fixtures/cloud-project-ui.mjs'
 
 const config = { url: 'https://offline-accounts.supabase.co', key: 'sb_publishable_offline-test-public-key' }
 const password = 'offline test password 123', newPassword = 'updated offline password 234', email = 'ui-owner@example.com'
 const output = resolve('.local/account-ui')
 await mkdir(output, { recursive: true })
-const service = accountService({ codeLength: 8 }), nativeFetch = globalThis.fetch
+const service = cloudProjectService(), nativeFetch = globalThis.fetch
 globalThis.fetch = (input, init) => String(input).startsWith(config.url) ? service.fetch(input, init) : nativeFetch(input, init)
 const browser = await launchBrowser()
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Expose-Headers': 'x-supabase-api-version', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS', 'Content-Type': 'application/json' }
@@ -29,7 +30,7 @@ try {
       define: { 'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(config.url), 'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(config.key) },
       plugins: [react(), { name: 'desktop-test-forward', configureServer(server) {
         server.middlewares.use(async (req,res,next) => {
-          if (!req.url.startsWith('/api/auth/')) return next()
+          if (!req.url.startsWith('/api/auth/') && !req.url.startsWith('/api/projects/')) return next()
           const chunks = []; for await (const chunk of req) chunks.push(chunk)
           const reply = await nativeFetch(desktop.origin + req.url, { method: req.method,
             headers: { Cookie: desktop.cookie, Origin: desktop.origin, 'Content-Type': 'application/json' },
@@ -97,8 +98,25 @@ try {
         assert.equal(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }).includes('private-refresh')), false, 'desktop renderer must not store tokens')
       }
       await page.screenshot({ path: join(output, `${mode}-account.png`) })
+      await button('完成 Done')
+      await exerciseCloudProjects(page, service, mode, output)
+      await page.click('.account-toggle'); await textVisible('当前账号')
       await button('退出登录 Sign out'); await textVisible('忘记密码')
-      await button('忘记密码'); await field('邮箱 Email', email); await button('找回密码 Recover'); await textVisible('验证恢复码')
+      await field('邮箱 Email', email); await field('密码 Password', 'different unused password'); await button('登录 Sign in'); await textVisible('重复注册不会修改原密码')
+      await button('注册 Register'); await field('密码 Password', 'different unused password'); await field('确认密码 Confirm password', 'different unused password')
+      await button('注册 Register'); await textVisible('注册请求已提交')
+      assert.match(await page.$eval('dialog[open]', node => node.textContent), /若已经注册，请登录或找回密码/)
+      await button('收不到验证码？找回密码'); await field('邮箱 Email', email)
+      const normalFetch = service.fetch
+      service.fetch = (input, init) => String(input).includes('/auth/v1/recover')
+        ? Promise.resolve(new Response(JSON.stringify({ code: 'unexpected_failure', msg: 'private SMTP credentials' }), { status: 500, headers: { 'x-supabase-api-version': '2024-01-01' } }))
+        : normalFetch(input, init)
+      try {
+        await button('找回密码 Recover'); await textVisible('HTTP 500 / unexpected_failure')
+        const message = await page.$eval('dialog[open]', node => node.textContent)
+        assert.match(message, /SMTP/); assert.doesNotMatch(message, /private SMTP credentials/)
+      } finally { service.fetch = normalFetch }
+      await button('找回密码 Recover'); await textVisible('验证恢复码')
       await field('邮件验证码 Code', mode === 'development' ? '22222222' : '00000000')
       await button('验证恢复码 Verify code')
       if (mode === 'development') {

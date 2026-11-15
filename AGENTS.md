@@ -124,3 +124,4 @@ IndexedDB 键约定：
 - 识别服务上限 600 秒。普通测试模拟全部 AI 路由；真实调用按任务范围另行授权。`smoke:architecture`、`smoke:precision:ui` 使用公开合成 fixture；个人原图、文件名清单、人工真值、原始识别与工程证据不得发布，`.local/` 必须保持 Git 忽略。
 - 截图经真实 UI 按钮切换视角并等待相机稳定；HMR 后裸动态导入 runtime 可能取得另一份事件总线，不足以证明实际视角已切换。
 - 能力与验证边界见 `docs/precision-floorplan/README.md`；本地姊妹项目私有九图结果只作移植背景，不冒充 OpenHome3D 独立真实测试。发布前仍需本仓库 `check/check:ui/smoke:pages/companion:test/scan:public`。
+- 云端工程沿用完整 `.home3d` 包，入口为 `CloudProjects`，下载后必须显式确认再调用 `importCompleteProject`。Supabase 私有 `home3d-projects` 桶和 `home3d_projects` 表由 `docs/cloud-projects.sql` 初始化；匿名禁用、按账号隔离、Storage 文件不可变，当前被引用文件不可删除。保存先上传唯一文件，再以版本条件原子发布元数据，确认成功后才清理旧文件；响应丢失时保留新文件。桌面通过现有私有服务代理，不能把令牌交给渲染进程。普通检查 `smoke:cloud-projects` 使用本机 PostgreSQL/RLS 和模拟 HTTP，`smoke:auth:ui` 覆盖完整资源跨端打开及撤销；不得自动上传个人工程或调用真实 AI。
