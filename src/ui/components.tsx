@@ -130,14 +130,16 @@ export function Checkbox({
   label,
   checked,
   onChange,
+  disabled = false,
 }: {
   label: ReactNode
   checked: boolean
   onChange: (v: boolean) => void
+  disabled?: boolean
 }) {
   return (
     <label className="cbx">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="cbx-box" />
       <span>{label}</span>
     </label>

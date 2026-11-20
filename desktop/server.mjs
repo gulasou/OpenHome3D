@@ -3,7 +3,6 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } 
 import { stat } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { extname, join, resolve, sep } from 'node:path'
-import { parseEnv } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { aiApi } from '../scripts/ai-api.mjs'
 import { AuthError, createLocalAuth } from './auth.mjs'
@@ -39,19 +38,9 @@ function readJsonBody(req, limit = AUTH_BODY_LIMIT) {
   })
 }
 
-export const CONFIG_TEMPLATE = `# OpenHome3D 桌面版 AI 配置；保存后重新打开 AI 面板即可生效。
-# 密钥仅保存在本机，不会发送给其他用户或打包进安装包。
-DEEPSEEK_API_KEY=
-DEEPSEEK_MODEL=deepseek-flash
-DASHSCOPE_API_KEY=
-# 可选：Codex 未在 PATH 中时填写 codex.exe 或 codex.js 的完整路径。
-HOME3D_CODEX_BIN=
-`
-
 /** A private loopback server; the session cookie is installed by Electron only. */
 export async function startDesktopServer({ root, dataDir, apiFactory = aiApi, encryptor = null, authFactory = null,
   cloudConfig, cloudSdkFile = join(root, '..', '.local', 'cloud-auth', 'cloud-auth-sdk.mjs') }) {
-  const baseEnv = { ...process.env }
   mkdirSync(dataDir, { recursive: true })
   let auth, cloudMode = false
   let authUnavailable = null
@@ -68,8 +57,6 @@ export async function startDesktopServer({ root, dataDir, apiFactory = aiApi, en
     if (cloudMode) void auth.init().catch(() => {})
     else await auth.init()
   } catch { authUnavailable = true }
-  const configFile = join(dataDir, 'ai.env')
-  if (!existsSync(configFile)) writeFileSync(configFile, CONFIG_TEMPLATE, { mode: 0o600 })
   const portFile = join(dataDir, 'port.json')
   const port = existsSync(portFile) ? JSON.parse(readFileSync(portFile, 'utf8')).port : 0
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('桌面端口配置损坏，请删除用户目录中的 port.json 后重试。')
@@ -113,6 +100,39 @@ export async function startDesktopServer({ root, dataDir, apiFactory = aiApi, en
       if (!(req.headers.cookie || '').split(/;\s*/).includes(cookie)) return fail(401)
       if ((req.headers.origin && req.headers.origin !== origin) || req.headers['sec-fetch-site'] === 'cross-site') return fail(403)
       if (req.method === 'POST' && !req.headers['content-type']?.startsWith('application/json')) return fail(415)
+      if (pathname.startsWith('/api/operations/')) {
+        if (!cloudMode || authUnavailable) return sendJson(res, 503, { error: '在线服务尚未配置' })
+        const name = pathname.slice('/api/operations/'.length)
+        if (req.method !== 'POST' || !['versions','tickets','messages','message','picture','resubmit'].includes(name)) return fail(405)
+        try {
+          const input = await readJsonBody(req, name === 'message' ? 21 * 1024 * 1024 : AUTH_BODY_LIMIT)
+          return sendJson(res, 200, { ok: true, result: await auth.ops[name](input) })
+        } catch (error) { return sendJson(res, error.status || 400, { error: error.message || '在线服务操作失败' }) }
+      }
+      if (pathname.startsWith('/api/textures/')) {
+        if (!cloudMode || authUnavailable) return sendJson(res, 503, { ok: false, error: '请先配置在线账号服务' })
+        const operation = pathname.slice('/api/textures/'.length)
+        if (req.method !== 'POST' || !['list', 'publish', 'download', 'remove', 'review'].includes(operation)) return fail(405)
+        try {
+          const input = await readJsonBody(req, operation === 'publish' ? 14 * 1024 * 1024 : AUTH_BODY_LIMIT)
+          return sendJson(res, 200, { ok: true, result: await auth.textures[operation](input) })
+        } catch (error) {
+          const known = error instanceof AuthError || error.name === 'CloudTextureError'
+          return sendJson(res, known ? error.status : 500, { ok: false, error: known ? error.message : '云端贴图操作失败' })
+        }
+      }
+      if (pathname.startsWith('/api/models/')) {
+        if (!cloudMode || authUnavailable) return sendJson(res, 503, { ok: false, error: '请先配置在线账号服务' })
+        const operation = pathname.slice('/api/models/'.length)
+        if (req.method !== 'POST' || !['list', 'publish', 'download', 'remove'].includes(operation)) return fail(405)
+        try {
+          const body = await readJsonBody(req, operation === 'publish' ? 100 * 1024 * 1024 + 128 * 1024 : AUTH_BODY_LIMIT)
+          return sendJson(res, 200, { ok: true, result: await auth.models[operation](body) })
+        } catch (error) {
+          const known = error instanceof AuthError || error.name === 'CloudModelError'
+          return sendJson(res, known ? error.status : 500, { ok: false, code: known ? error.code : 'error', error: known ? error.message : '云端模型操作失败' })
+        }
+      }
       if (pathname.startsWith('/api/remote-ai/')) {
         if (!cloudMode || authUnavailable) return sendJson(res, 503, { ok: false, error: '请先配置在线账号服务' })
         const operation = pathname.slice('/api/remote-ai/'.length)
@@ -139,16 +159,8 @@ export async function startDesktopServer({ root, dataDir, apiFactory = aiApi, en
         }
       }
       try {
-        const env = { ...baseEnv }
-        const config = parseEnv(readFileSync(configFile, 'utf8'))
-        for (const key of ['DEEPSEEK_API_KEY', 'DEEPSEEK_MODEL', 'DASHSCOPE_API_KEY', 'HOME3D_CODEX_BIN']) {
-          if (config[key]?.trim()) env[key] = config[key].trim()
-        }
-        if (env.HOME3D_CODEX_BIN) process.env.HOME3D_CODEX_BIN = env.HOME3D_CODEX_BIN
-        else delete process.env.HOME3D_CODEX_BIN
         let api
-        apiFactory({ deepseekApiKey: env.DEEPSEEK_API_KEY, deepseekModel: env.DEEPSEEK_MODEL,
-          wanApiKey: env.DASHSCOPE_API_KEY, wanResultsDir: join(dataDir, 'wan-results') })
+        apiFactory({ deepseekApiKey: '', wanApiKey: '' })
           .configureServer({ middlewares: { use(handler) { api = handler } } })
         api(req, res, () => fail(404))
       } catch { fail(500) }
@@ -172,7 +184,7 @@ export async function startDesktopServer({ root, dataDir, apiFactory = aiApi, en
   })
   origin = `http://127.0.0.1:${server.address().port}`
   writeFileSync(portFile, JSON.stringify({ port: server.address().port }))
-  return { origin, cookie, configFile,
+  return { origin, cookie,
     async close() {
       auth?.close?.()
       // Disconnecting the renderer also aborts its active AI request.

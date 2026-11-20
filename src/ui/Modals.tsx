@@ -15,7 +15,7 @@ export default function Modals() {
   useEffect(() => {
     if (!active || active.kind === 'tour' || active.kind === 'walk') return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeModal()
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeModal()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

@@ -18,6 +18,7 @@ import { canWallMount } from '../../gen/wallMount'
 import { Chip, GhostButton, IconButton, useInView } from '../components'
 import { BRAND_LABELS, TYPE_LABELS } from '../labels'
 import AddFurnitureSize from './AddFurnitureSize'
+import CloudModels from '../CloudModels'
 
 const BRANDS: Brand[] = ['BUILT-IN', 'KENNEY', 'KAYKIT', 'MY UPLOADS']
 
@@ -291,6 +292,7 @@ export default function ModelBrowser({ mode }: { mode: 'swap' | 'add' }) {
             autoFocus
           />
           <GhostButton onClick={() => openUpload(mode)}>+ 上传模型 Upload model</GhostButton>
+          <CloudModels onDownloaded={() => { setBrand('MY UPLOADS'); setSearch(''); setType('ALL') }} />
           <IconButton title="关闭 Close" onClick={() => closeModal()}>
             ×
           </IconButton>

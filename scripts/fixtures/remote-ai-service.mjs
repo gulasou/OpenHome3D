@@ -31,6 +31,8 @@ export async function remoteAiService() {
       const owner=auth.sessions.get(headers.get('authorization')?.replace('Bearer ',''))?.user.id
       try {
         await db.exec('reset role')
+        const uploadRoute = method==='POST' && url.pathname.match(/^\/storage\/v1\/object\/([^/]+)\//)
+        const uploadBucket = uploadRoute && (await db.query('select file_size_limit,allowed_mime_types from storage.buckets where id=$1',[uploadRoute[1]])).rows[0]
         if(owner)await db.query('insert into auth.users values($1,now()) on conflict(id) do nothing',[owner])
         await db.exec(`set role ${admin?'service_role':owner?'authenticated':'anon'}`)
         await db.query("select set_config('request.jwt.claim.sub',$1,false)",[owner??''])
@@ -65,9 +67,11 @@ export async function remoteAiService() {
             return response(removed)
           }
           if(method==='POST') {
-            const blob=new Blob([init.body],{type:'application/json'})
-            if(blob.size>33554432)return response({code:'too_big',message:'Too big'},413)
-            await db.query('insert into storage.objects(bucket_id,name,metadata) values($1,$2,$3)',[bucket,name,JSON.stringify({size:blob.size})])
+            const type=headers.get('content-type')??'application/json'
+            const blob=new Blob([init.body],{type})
+            if(blob.size>Number(uploadBucket?.file_size_limit??33554432))return response({code:'too_big',message:'Too big'},413)
+            if(uploadBucket?.allowed_mime_types && !uploadBucket.allowed_mime_types.includes(type))return response({code:'invalid_mime',message:'Unsupported file type'},415)
+            await db.query('insert into storage.objects(bucket_id,name,metadata) values($1,$2,$3)',[bucket,name,JSON.stringify({size:blob.size,mimetype:type})])
             files.set(name,blob); return response({Key:path,Id:name})
           }
           const rows=(await db.query('select name from storage.objects where bucket_id=$1 and name=$2',[bucket,name])).rows

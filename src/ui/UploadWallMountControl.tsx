@@ -16,7 +16,7 @@ export function uploadMountBounds(source: THREE.Object3D, footprint: [number, nu
 
 export default function UploadWallMountControl({ source, footprint, value, onChange, onError, preview = false }: {
   source: THREE.Object3D | null; footprint: [number,number]; value: UploadWallMount | null
-  onChange: (config: UploadWallMount | null) => void; onError: (error: string) => void
+  onChange?: (config: UploadWallMount | null) => void; onError: (error: string) => void
   preview?: boolean
 }) {
   const host = useRef<HTMLDivElement>(null)
@@ -66,17 +66,17 @@ export default function UploadWallMountControl({ source, footprint, value, onCha
     }
   },[source,footprint[0],footprint[1],value?.turn,!!value,preview])
   return <div className="wall-mount-controls">
-    <Checkbox label="允许壁挂 Allow wall mounting" checked={!!value} onChange={enabled=>{
+    {onChange && <Checkbox label="允许壁挂 Allow wall mounting" checked={!!value} onChange={enabled=>{
       if (!enabled) { onChange(null);return }
       if (!source) return
       try { onChange({turn:0,size:uploadMountBounds(source,footprint).size}) } catch(e) { const message=String(e);setError(message);onError(message) }
-    }}/>
+    }}/>}
     {(preview||value)&&<>
       <div ref={host} style={{width:'100%',height:240,overflow:'hidden'}}/>
       <GhostButton onClick={()=>resetView.current?.()}>恢复视角 Reset view</GhostButton>
       <p className="caption">拖动旋转，滚轮缩放。预览操作不会改变模型的摆放方向或尺寸。</p>
     </>}
-    {value&&<>
+    {value&&onChange&&<>
       <GhostButton disabled={!source} onClick={()=>onChange({...value,turn:((value.turn+1)%4) as UploadWallMount['turn']})}>旋转 90° Rotate · {value.turn*90}°</GhostButton>
       <p className="caption">让模型背面贴向预览中的墙。此设置适用于这个模型的所有实例。</p>
     </>}

@@ -15,9 +15,12 @@ export async function remoteStatus() {
   try {
     const userId = await currentUser()
     const result = await remoteAiRequest('status', { userId })
-    return { ok: true as const, codex: { available: result.online && result.available, reason: result.online ? '执行端 Codex 暂不可用，请联系管理员' : 'AI 执行端离线，请稍后重试' }, model: '远程 Codex', busy: false }
+    return { ok: true as const, codex: { available: result.online && result.available, reason: result.online ? '执行端 Codex 暂不可用，请联系管理员' : 'AI 执行端离线，请稍后重试' },
+      wan: { available: result.online && result.wanAvailable, model: 'wan2.7-image-pro', reason: result.online ? '执行端尚未配置百炼密钥，请联系管理员' : 'AI 执行端离线，请稍后重试' },
+      model: '远程 Codex', busy: false }
   } catch (error) {
-    return { ok: true as const, codex: { available: false, reason: error instanceof Error ? error.message : '远程 AI 不可用' }, model: '远程 Codex', busy: false }
+    const reason = error instanceof Error ? error.message : '远程 AI 不可用'
+    return { ok: true as const, codex: { available: false, reason }, wan: { available: false, model: 'wan2.7-image-pro', reason }, model: '远程 Codex', busy: false }
   }
 }
 export async function cancelRemoteAi(kind: RemoteAiKind) {

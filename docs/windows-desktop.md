@@ -11,15 +11,11 @@ npm run dist:win
 
 生成文件位于 `release/`；`release/win-unpacked/OpenHome3D.exe` 可用于检查打包后的程序。`npm run desktop` 构建并运行开发版桌面窗口。首次打包需要联网下载 Electron 和 NSIS，安装包已包含这些运行时。
 
-## AI 配置
+## 使用 AI
 
-安装包不包含 API Key、Codex 账号、个人工程或浏览器数据。
+远程 AI 客户端使用经过邮箱验证的账号登录。执行端在线时即可提交识图或渲染任务，百炼凭据由执行端管理，用户无需填写 API Key。普通本机版使用已登录的 Codex CLI。
 
-- DeepSeek、百炼：打开菜单 **AI 设置 → 编辑 API 密钥配置**，在记事本中填写 `DEEPSEEK_API_KEY`、`DASHSCOPE_API_KEY`，保存后重新打开对应 AI 面板即可。带引号和不带引号均可。百炼使用北京地域的 Key。
-- Codex：本机需另行安装并登录 Codex CLI。找不到命令时，可在同一配置文件的 `HOME3D_CODEX_BIN` 填入 `codex.exe` 或 `codex.js` 的完整路径，保存后重启程序。
-- AI 请求仍会使用各自账号的额度；离线时无法识别或渲染。
-
-配置和设计数据保存在 `%APPDATA%\OpenHome3D`，菜单 **文件 → 打开数据目录** 可直接打开。`ai.env` 中包含个人密钥，不要分享整个数据目录。卸载及升级默认保留该目录；重要设计仍建议保存为 `.home3d` 文件备份。
+配置和设计数据保存在 `%APPDATA%\OpenHome3D`。桌面版不再创建或读取旧版的 `ai.env`；升级不会删除已有文件。如曾填入密钥，请勿分享该文件。重要设计可保存为 `.home3d` 文件备份。
 
 ## 本机邮箱账号
 

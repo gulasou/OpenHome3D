@@ -115,6 +115,28 @@ export async function cancelRecovery() {
 
 type ProjectOperations = ReturnType<typeof createCloudAccount>['projects']
 type RemoteOperations = ReturnType<typeof createCloudAccount>['remoteAi']
+type ModelOperations = ReturnType<typeof createCloudAccount>['models']
+type TextureOperations = ReturnType<typeof createCloudAccount>['textures']
+export async function browserOperations() { return (await browserCloud()).ops }
+type ClientOps = Pick<Awaited<ReturnType<typeof browserOperations>>, 'tickets'|'messages'|'versions'|'message'|'picture'|'resubmit'>
+export async function clientOperation<K extends keyof ClientOps>(name: K, input: Parameters<ClientOps[K]>[0]): Promise<Awaited<ReturnType<ClientOps[K]>>> {
+  if (!CLOUD_ACCOUNT) throw new Error('在线服务尚未配置')
+  if (DESKTOP_ACCOUNT) return (await request('/api/operations/'+name,{method:'POST',body:JSON.stringify(input)})).result as Awaited<ReturnType<ClientOps[K]>>
+  const call = (await browserOperations())[name] as (input: unknown) => ReturnType<ClientOps[K]>
+  return await call(input) as Awaited<ReturnType<ClientOps[K]>>
+}
+export async function cloudModelRequest<K extends keyof ModelOperations>(operation: K, input: Parameters<ModelOperations[K]>[0]): Promise<Awaited<ReturnType<ModelOperations[K]>>> {
+  if (!CLOUD_ACCOUNT) throw new Error('请先配置在线账号服务')
+  if (DESKTOP_ACCOUNT) return (await request(`/api/models/${operation}`, { method: 'POST', body: JSON.stringify(input) })).result as Awaited<ReturnType<ModelOperations[K]>>
+  const action = (await browserCloud()).models[operation] as (input: unknown) => ReturnType<ModelOperations[K]>
+  return await action(input) as Awaited<ReturnType<ModelOperations[K]>>
+}
+export async function cloudTextureRequest<K extends keyof TextureOperations>(operation: K, input: Parameters<TextureOperations[K]>[0]): Promise<Awaited<ReturnType<TextureOperations[K]>>> {
+  if (!CLOUD_ACCOUNT) throw new Error('请先配置在线账号服务')
+  if (DESKTOP_ACCOUNT) return (await request(`/api/textures/${operation}`, { method: 'POST', body: JSON.stringify(input) })).result as Awaited<ReturnType<TextureOperations[K]>>
+  const action = (await browserCloud()).textures[operation] as (input: unknown) => ReturnType<TextureOperations[K]>
+  return await action(input) as Awaited<ReturnType<TextureOperations[K]>>
+}
 export async function remoteAiRequest<K extends keyof RemoteOperations>(operation: K, input: Parameters<RemoteOperations[K]>[0]): Promise<Awaited<ReturnType<RemoteOperations[K]>>> {
   if (!CLOUD_ACCOUNT) throw new Error('远程 AI 尚未配置在线账号')
   if (DESKTOP_ACCOUNT) return (await request(`/api/remote-ai/${operation}`, { method: 'POST', body: JSON.stringify(input) })).result as Awaited<ReturnType<RemoteOperations[K]>>

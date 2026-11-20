@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { useStore } from '../state/store'
 import { SHELL } from '../models/palette'
 import WallTextureControl from './WallTextureControl'
+import { WALL_MATERIALS, isWallSurface } from '../state/roomFinishes'
 
 export default function RoomFinishControl() {
   const [scope, setScope] = useState('')
   const home = useStore(s => s.home)
   const roomId = home.rooms.some(r => r.id === scope) ? scope : ''
   const finishes = useStore(s => s.roomFinishes)
+  const wallMaterial = useStore(s => s.wallMaterial)
   const wallColor = useStore(s => s.wallColor), floorColor = useStore(s => s.floorColor)
   const levels = home.architecture?.levels ?? [{ id: 'base', name: '本层' }]
   return <>
@@ -32,6 +34,17 @@ export default function RoomFinishControl() {
         else s.setStructure({ [field]: value })
       }
       return <div key={`${roomId}:${surface}`}>
+        {!floor && <label className="finish-scope">墙面材质 Wall material
+          <select className="input" aria-label="墙面材质" value={roomId ? finishes[roomId]?.wallMaterial ?? '' : wallMaterial}
+            onChange={e => {
+              const value = e.target.value, state = useStore.getState()
+              if (roomId) state.setRoomFinish(roomId, { wallMaterial: isWallSurface(value) ? value : undefined })
+              else if (isWallSurface(value)) state.setStructure({ wallMaterial: value })
+            }}>
+            {roomId && <option value="">跟随整套默认 · {WALL_MATERIALS[wallMaterial]}</option>}
+            {Object.entries(WALL_MATERIALS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>}
         <label className="wall-color-control">
           {floor ? '地板颜色 Floor color' : '墙体颜色 Wall color'}
           <input type="color" aria-label={floor ? '地板颜色 Floor color' : '墙体颜色 Wall color'} value={color}

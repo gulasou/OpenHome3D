@@ -5,6 +5,7 @@ create table if not exists public.home3d_ai_worker (
   heartbeat timestamptz, available boolean not null default false
 );
 insert into public.home3d_ai_worker(id) values(true) on conflict do nothing;
+alter table public.home3d_ai_worker add column if not exists wan_available boolean not null default false;
 alter table public.home3d_ai_worker enable row level security;
 revoke all on public.home3d_ai_worker from public, anon, authenticated;
 
@@ -60,7 +61,7 @@ create policy home3d_ai_files_delete_guard on storage.objects as restrictive for
 create or replace function public.home3d_ai_status() returns jsonb language plpgsql security definer set search_path='' as $$
 begin
   if auth.uid() is null then raise insufficient_privilege using message='Sign in required'; end if;
-  return (select jsonb_build_object('online',heartbeat>clock_timestamp()-interval '45 seconds','available',available)
+  return (select jsonb_build_object('online',heartbeat>clock_timestamp()-interval '45 seconds','available',available,'wan_available',wan_available)
     from public.home3d_ai_worker where id=true);
 end; $$;
 
@@ -74,7 +75,7 @@ begin
   select * into w from public.home3d_ai_worker where id=true for update;
   select * into j from public.home3d_ai_jobs where id=p_id and owner_id=caller;
   if j.id is not null then return to_jsonb(j); end if;
-  if w.heartbeat is null or w.heartbeat<clock_timestamp()-interval '45 seconds' or not w.available then
+  if w.heartbeat is null or w.heartbeat<clock_timestamp()-interval '45 seconds' or not (w.available or w.wan_available) then
     raise sqlstate 'P0001' using message='AI_OFFLINE'; end if;
   if exists(select 1 from public.home3d_ai_jobs where owner_id=caller and status in ('uploading','queued','running')) then
     raise sqlstate 'P0001' using message='AI_ACTIVE'; end if;
@@ -111,7 +112,8 @@ begin
 end; $$;
 
 -- Only the local executor's server credential can use these functions.
-create or replace function public.home3d_ai_heartbeat(p_worker uuid,p_available boolean) returns boolean language plpgsql security definer set search_path='' as $$
+drop function if exists public.home3d_ai_heartbeat(uuid,boolean);
+create or replace function public.home3d_ai_heartbeat(p_worker uuid,p_available boolean,p_wan_available boolean default false) returns boolean language plpgsql security definer set search_path='' as $$
 declare w public.home3d_ai_worker;
 begin
   if p_worker is null then raise invalid_parameter_value; end if;
@@ -120,7 +122,7 @@ begin
   if w.instance is distinct from p_worker then
     update public.home3d_ai_jobs set status='failed',error='执行端中断，请重新提交',cancel_requested=true where status='running';
   end if;
-  update public.home3d_ai_worker set instance=p_worker,heartbeat=clock_timestamp(),available=coalesce(p_available,false) where id=true;
+  update public.home3d_ai_worker set instance=p_worker,heartbeat=clock_timestamp(),available=coalesce(p_available,false),wan_available=coalesce(p_wan_available,false) where id=true;
   return true;
 end; $$;
 
@@ -128,7 +130,7 @@ create or replace function public.home3d_ai_claim(p_worker uuid) returns jsonb l
 declare w public.home3d_ai_worker; j public.home3d_ai_jobs;
 begin
   select * into w from public.home3d_ai_worker where id=true for update;
-  if w.instance is distinct from p_worker or w.heartbeat<clock_timestamp()-interval '45 seconds' or not w.available then raise insufficient_privilege; end if;
+  if w.instance is distinct from p_worker or w.heartbeat<clock_timestamp()-interval '45 seconds' or not (w.available or w.wan_available) then raise insufficient_privilege; end if;
   update public.home3d_ai_jobs set status='failed',error='上传或排队超时，请重新提交'
     where (status='uploading' and created_at<clock_timestamp()-interval '3 minutes')
        or (status='queued' and created_at<clock_timestamp()-interval '20 minutes');
@@ -160,6 +162,6 @@ revoke all on function public.home3d_ai_reserve(uuid,text) from public,anon;
 revoke all on function public.home3d_ai_submit(uuid) from public,anon;
 revoke all on function public.home3d_ai_cancel(uuid) from public,anon;
 grant execute on function public.home3d_ai_status(),public.home3d_ai_reserve(uuid,text),public.home3d_ai_submit(uuid),public.home3d_ai_cancel(uuid) to authenticated;
-revoke all on function public.home3d_ai_heartbeat(uuid,boolean),public.home3d_ai_claim(uuid),public.home3d_ai_finish(uuid,uuid,uuid,boolean,text) from public,anon,authenticated;
-grant execute on function public.home3d_ai_heartbeat(uuid,boolean),public.home3d_ai_claim(uuid),public.home3d_ai_finish(uuid,uuid,uuid,boolean,text) to service_role;
+revoke all on function public.home3d_ai_heartbeat(uuid,boolean,boolean),public.home3d_ai_claim(uuid),public.home3d_ai_finish(uuid,uuid,uuid,boolean,text) from public,anon,authenticated;
+grant execute on function public.home3d_ai_heartbeat(uuid,boolean,boolean),public.home3d_ai_claim(uuid),public.home3d_ai_finish(uuid,uuid,uuid,boolean,text) to service_role;
 commit;

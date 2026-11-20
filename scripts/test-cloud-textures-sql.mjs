@@ -1,0 +1,98 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { cloudModelService } from './fixtures/cloud-model-service.mjs'
+
+test('texture catalog, private JPEGs, review transitions and author cleanup', async () => {
+  const { db } = await cloudModelService()
+  const migration = await readFile(new URL('../docs/cloud-textures.sql', import.meta.url), 'utf8')
+  const owner = randomUUID(), viewer = randomUUID(), staff = randomUUID(), unverified = randomUUID()
+  const id = randomUUID(), path = `${owner}/${id}.jpg`
+  const rows = async (q, args = []) => (await db.query(q, args)).rows
+  const scalar = async (q, args = []) => Object.values((await rows(q, args))[0])[0]
+  const login = async (user, role = 'authenticated') => {
+    await db.exec('reset role; set role ' + role)
+    await rows("select set_config('request.jwt.claim.sub',$1,false)", [user])
+  }
+  const upload = (name, mime = 'image/jpeg') => rows("insert into storage.objects(bucket_id,name,metadata) values('home3d-textures',$1,$2)", [name, { size: 123, mimetype: mime }])
+  const submit = (surface = 'wall', width = 1, bytes = 123) => scalar("select publish_home3d_texture($1,'白砖',$2,$3,'data:image/jpeg;base64,YQ==',$4)", [id, surface, width, bytes])
+  const review = (revision, state, reason = '') => rows('select home3d_ops_review_texture($1,$2,$3,$4)', [id, revision, state, reason])
+  const catalogCount = () => scalar('select count(*)::int from home3d_textures where id=$1', [id])
+  const fileCount = () => scalar("select count(*)::int from storage.objects where bucket_id='home3d-textures' and name=$1", [path])
+  const removeFile = () => rows("delete from storage.objects where bucket_id='home3d-textures' and name=$1 returning id", [path])
+  const removeEntry = () => scalar('select delete_home3d_texture($1)', [id])
+  try {
+    await db.exec(migration)
+    await db.exec(await readFile(new URL('../docs/operations.sql', import.meta.url), 'utf8'))
+    const bucket = (await rows("select * from storage.buckets where id='home3d-textures'"))[0]
+    assert.equal(bucket.public, false)
+    assert.equal(Number(bucket.file_size_limit), 10 * 1024 * 1024)
+    assert.deepEqual(bucket.allowed_mime_types, ['image/jpeg'])
+    for (const user of [owner, viewer, staff, unverified]) {
+      await rows('insert into auth.users(id,email_confirmed_at) values($1,$2)', [user, user === unverified ? null : new Date()])
+    }
+    await rows("insert into home3d_ops.roles values($1,'review')", [staff])
+    await login('', 'anon')
+    await assert.rejects(submit(), { code: '42501' })
+    await assert.rejects(catalogCount(), { code: '42501' })
+    assert.equal(await fileCount(), 0)
+    await login(unverified)
+    await assert.rejects(upload(`${unverified}/${id}.jpg`), { code: '42501' })
+    await assert.rejects(submit(), { code: '42501' })
+    await login(owner)
+    await assert.rejects(upload(`${viewer}/${id}.jpg`), { code: '42501' })
+    await assert.rejects(upload(`${owner}/${id}.svg`), { code: '42501' })
+    await assert.rejects(submit(), { code: '22023' })
+    await upload(path, 'image/png')
+    await assert.rejects(submit(), { code: '22023' })
+    assert.equal((await removeFile()).length, 1)
+    await upload(path)
+    await assert.rejects(submit('wall', 1, 456), { code: '22023' })
+    await assert.rejects(submit('couch'), { code: '23514' })
+    await assert.rejects(submit('wall', 5.1), { code: '23514' })
+    assert.equal((await submit()).review_status, 'pending')
+    assert.equal((await submit()).id, id)
+    await assert.rejects(submit('floor'), /已存在/)
+    assert.equal((await removeFile()).length, 0)
+    assert.equal((await rows('update storage.objects set name=$2 where name=$1 returning id', [path, `${owner}/${randomUUID()}.jpg`])).length, 0)
+    await assert.rejects(review(0, 'published'), { code: '42501' })
+    await login(viewer)
+    assert.equal(await catalogCount(), 0)
+    assert.equal(await fileCount(), 0)
+    await assert.rejects(removeEntry(), { code: '42501' })
+    await login(staff)
+    assert.equal(await catalogCount(), 1)
+    assert.equal(await fileCount(), 1)
+    await assert.rejects(review(0, 'rejected'), /原因/)
+    await review(0, 'rejected', '图片模糊')
+    await login(owner)
+    await review(1, 'pending')
+    await login(staff)
+    await review(2, 'published')
+    await login(viewer)
+    assert.equal(await catalogCount(), 1)
+    assert.equal(await fileCount(), 1)
+    assert.equal((await removeFile()).length, 0)
+    await rows("select set_config('test.storage_operation','object.sign_many',false)")
+    assert.equal(await fileCount(), 0)
+    await rows("select set_config('test.storage_operation','object.get_authenticated',false)")
+    await login(unverified)
+    assert.equal(await catalogCount(), 0)
+    assert.equal(await fileCount(), 0)
+    await login(staff)
+    await assert.rejects(review(2, 'offline', '下架'), /已变化/)
+    await review(3, 'offline', '版权到期')
+    await login(viewer)
+    assert.equal(await catalogCount(), 0)
+    assert.equal(await fileCount(), 0)
+    await login(owner)
+    assert.equal(await fileCount(), 1)
+    assert.equal(await removeEntry(), true)
+    assert.equal(await removeEntry(), false)
+    assert.equal((await removeFile()).length, 1)
+    await db.exec('reset role')
+    assert.deepEqual((await rows('select action from home3d_ops.audit where target=$1 order by id', [id])).map(r => r.action),
+      ['texture.submit','texture.rejected','texture.pending','texture.published','texture.offline','texture.delete'])
+  } finally { await db.close() }
+})

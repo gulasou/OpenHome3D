@@ -83,7 +83,7 @@ function DisplayMenu() {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) setOpen(false)
     }
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('keydown', onKey); useStore.getState().endEdit() }

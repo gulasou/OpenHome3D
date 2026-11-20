@@ -8,7 +8,6 @@ import { HOME_TEMPLATES } from '../gen/templates'
 import { ROOM_TYPES, getRoomType } from '../gen/roomTypes'
 import { planJsonToHome, type ImportReport } from '../gen/importPlan'
 import { aiStatus, cancelAiTask, downscaleImageToPng, understandPlan, planDetailImages, LOCAL_AI_ENABLED, REMOTE_AI_ENABLED, type PlanDetailImage } from '../lib/ai'
-import RemoteAiControls from './RemoteAiControls'
 import { useRemoteProgress } from '../lib/remoteAiClient'
 import { requestView } from '../three/runtime'
 import {
@@ -290,12 +289,11 @@ function ImportRow() {
       <input ref={fileRef} type="file" accept="image/png,image/jpeg" style={{ display: 'none' }}
         onChange={(e) => void onFile(e.target.files?.[0])}/>
       {!LOCAL_AI_ENABLED && <p className="caption">本机运行 npm run dev 后可使用 AI 识别。<br />AI import is available in the local dev server.</p>}
-      <RemoteAiControls kind="understand" />
       <label className="caption">识别模型 Recognition model
         <select className="input" aria-label="户型识别模型" value={provider} disabled={!LOCAL_AI_ENABLED || phase !== 'idle' || !!pending}
           onChange={e => setProvider(e.target.value as 'codex' | 'deepseek')}>
           <option value="codex">Codex</option>
-          <option value="deepseek" disabled={REMOTE_AI_ENABLED}>DeepSeek</option>
+          {import.meta.env.MODE !== 'desktop' && <option value="deepseek" disabled={REMOTE_AI_ENABLED}>DeepSeek</option>}
         </select>
       </label>
       {provider === 'deepseek' && <p className="caption">户型图将发送至 DeepSeek 识别，使用你配置的 API 账户。</p>}

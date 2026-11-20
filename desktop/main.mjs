@@ -1,5 +1,4 @@
 import { app, BrowserWindow, dialog, Menu, safeStorage, shell } from 'electron'
-import { spawn } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startDesktopServer } from './server.mjs'
@@ -42,11 +41,6 @@ else {
     })
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: '文件', submenu: [{ label: '打开数据目录', click: () => void shell.openPath(app.getPath('userData')) }, { type: 'separator' }, { role: 'quit', label: '退出' }] },
-      { label: 'AI 设置', submenu: [{ label: '编辑 API 密钥配置', click: () => {
-        const editor = spawn(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'notepad.exe'), [local.configFile], { windowsHide: false, stdio: 'ignore' })
-        editor.on('error', () => dialog.showErrorBox('无法打开配置', `请手动编辑：${local.configFile}`))
-      } }, { label: '使用说明', click: () => void dialog.showMessageBox(window, { type: 'info', title: 'AI 配置',
-        message: 'DeepSeek 与百炼：在“编辑 API 密钥配置”中填写各自的 Key，保存后重新打开 AI 面板。\n\nCodex：需在本机安装并登录 Codex CLI。桌面版不附带账号或额度。\n\n浏览器版与桌面版的数据独立，可用“保存工程 / 打开”迁移 .home3d 文件。' }) }] },
       { label: '编辑', submenu: [{ role: 'undo', label: '撤销文本' }, { role: 'redo', label: '重做文本' }, { type: 'separator' }, { role: 'cut', label: '剪切' }, { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' }, { role: 'selectAll', label: '全选' }] },
       { label: '视图', submenu: [{ role: 'togglefullscreen', label: '全屏' }] },
     ]))

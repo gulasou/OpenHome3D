@@ -13,7 +13,9 @@ import UploadWallMountControl from '../UploadWallMountControl'
 import { MODEL_BLOB_KEY } from '../../three/runtime'
 import { REFPHOTO_KEY } from '../../lib/thumbnails'
 import { useUI } from '../uiStore'
-import { GhostButton, IconButton, PrimaryButton } from '../components'
+import { Checkbox, GhostButton, IconButton, PrimaryButton } from '../components'
+import { authStatus, CLOUD_ACCOUNT, cloudModelRequest } from '../../lib/auth'
+import { packCloudModel } from '../../lib/cloudModelAssets'
 
 const ACCEPT = '.glb,.gltf,.obj,.dae,.stl,.ply'
 
@@ -146,6 +148,7 @@ export default function UploadModel() {
   const [sizeLine, setSizeLine] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [shareCloud, setShareCloud] = useState(false)
   const [wallMountConfig, setWallMountConfig] = useState<UploadWallMount | null>(null)
   const [previewFailed, setPreviewFailed] = useState(false)
   const loadVersion = useRef(0)
@@ -164,6 +167,7 @@ export default function UploadModel() {
   }, [])
 
   const pickFile = async (f: File) => {
+    if (busy) return
     const version = ++loadVersion.current
     setBusy(false)
     setWallMountConfig(null)
@@ -242,7 +246,22 @@ export default function UploadModel() {
       for (let i = 0; i < photos.length; i++) {
         await set(REFPHOTO_KEY(id, i), photos[i].file)
       }
-      pushToast(`已添加 Added: ${def.name}`)
+      let message = `已添加 Added: ${def.name}`
+      if (shareCloud) {
+        try {
+          const status = await authStatus()
+          if (!status.available) throw new Error(status.error || '无法连接账号服务')
+          if (status.provider !== 'cloud' || !status.user) throw new Error('请先在侧栏登录并验证邮箱')
+          const packed = await packCloudModel(id)
+          if (version !== loadVersion.current) return
+          await cloudModelRequest('publish', { userId: status.user.id, id: crypto.randomUUID(), ...packed })
+          message = `已添加到本机并提交云端审核：${def.name}`
+        } catch (reason) {
+          message = `已添加到本机，云端上传失败：${reason instanceof Error ? reason.message : '请检查网络'}。可在云端模型库重试。`
+        }
+      }
+      if (version !== loadVersion.current) return
+      pushToast(message)
       closeUpload(true)
     } catch {
       if (version !== loadVersion.current) return
@@ -257,7 +276,7 @@ export default function UploadModel() {
         <div className="modal-head">
           <span className="modal-title">上传模型 Upload model</span>
           <span style={{ flex: 1 }} />
-          <IconButton title="关闭 Close" onClick={() => closeUpload(false)}>
+          <IconButton title="关闭 Close" disabled={busy} onClick={() => closeUpload(false)}>
             ×
           </IconButton>
         </div>
@@ -283,6 +302,7 @@ export default function UploadModel() {
             type="file"
             accept={ACCEPT}
             hidden
+            disabled={busy}
             onChange={(e) => {
               const f = e.target.files?.[0]
               if (f) void pickFile(f)
@@ -298,6 +318,7 @@ export default function UploadModel() {
             <input
               className="input"
               value={name}
+              disabled={busy}
               placeholder="模型名称 Model name"
               onChange={(e) => setName(e.target.value)}
             />
@@ -308,6 +329,7 @@ export default function UploadModel() {
             <select
               className="input"
               value={category}
+              disabled={busy}
               onChange={(e) => setCategory(parseInt(e.target.value, 10))}
             >
               {CATEGORIES.map((c, i) => (
@@ -353,8 +375,13 @@ export default function UploadModel() {
             />
           </div>
 
+          {CLOUD_ACCOUNT && <div className="form-row">
+            <Checkbox label="同时上传到云端 Upload to cloud" checked={shareCloud} disabled={busy} onChange={setShareCloud} />
+            {shareCloud && <p className="caption">审核通过后，所有登录用户可使用模型、材质、尺寸及壁挂设置。需要登录并验证邮箱。</p>}
+          </div>}
+
           <div className="btn-row">
-            <GhostButton onClick={() => closeUpload(false)}>取消 Cancel</GhostButton>
+            <GhostButton disabled={busy} onClick={() => closeUpload(false)}>取消 Cancel</GhostButton>
             <PrimaryButton disabled={!canAdd} onClick={() => void onAdd()}>
               {busy ? '添加中… Adding…' : '添加模型 Add model'}
             </PrimaryButton>

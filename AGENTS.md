@@ -101,8 +101,8 @@ IndexedDB 键约定：
 - 新历史记录为 `RenderRecord{version,image,source,prompt,referenceImages}`，索引和记录一起写入；旧字符串记录只展示结果，不拿当前截图冒充历史输入。历史写入失败保留可下载的结果；效果图与源图/提示词/参考图始终属于同一任务。
 - understand/render 共用单飞槽，登录预检后须再次核验并原子占槽，保证只有一个请求进入 exec。busy 响应带时间与任务种类；对应 cancel 端点和客户端断连都要中止任务并释放槽位。
 - codex 的 MCP 孙进程可能继承 stdio 管道，因此 `runCodex` 使用 `detached:true` + 进程组 SIGKILL；被杀/超时通过 exit 收尾，正常完成通过 close 保全 stdout。
-- 两个 exec 路径显式传 `--model gpt-6-astra`，共用 `scripts/ai-config.mjs`；识别为 `PLAN_REASONING_EFFORT=medium`，重绘编排为 `CODEX_REASONING_EFFORT=high`，不能依赖全局 Codex 默认配置；模型/推理档位断言应进入模拟回归。CLI 最低版本为 0.153.1（官方首次加入 Astra），status、请求预检和 doctor 应共用版本要求，过旧时提示 `npm i -g @openai/codex@latest` 并阻止任务。GPT-6 Astra 负责识别/编排，效果图仍由 `image_gen` 工具提供，不把两者模型版本混称。
-- understand 使用 `codex exec --model gpt-6-astra --ephemeral -s read-only --output-schema`，`-o` 落盘后解析，超时由脚本常量定义。应用结果时调用 `importHome(home, imageUrl)`，不要把布局与原图拆成两次编辑。
+- 两个 exec 路径从 `scripts/ai-config.mjs` 显式选择模型和推理档位。识别使用 `gpt-6.2-astra` 和 `medium`，重绘编排使用 `gpt-6-astra` 和 `high`，效果图由 `image_gen` 生成。模型和推理档位应有模拟回归断言。status、任务预检和 doctor 共用 CLI 版本检查，低于 0.153.1 时提示升级并阻止执行。
+- understand 使用 `codex exec --model gpt-6.2-astra --ephemeral -s read-only --output-schema`，`-o` 落盘后解析，超时由脚本常量定义。应用结果时调用 `importHome(home, imageUrl)`，不要把布局与原图拆成两次编辑。
 - Pages/preview/build 没有本机 AI 端点：界面显示“本机运行可用”并禁用执行入口，不把静态演示当成服务故障。
 - render 要求恰好一次 image_gen。当前适配依赖 `-s workspace-write` 和保留 rollout（不能加 `--ephemeral`）；prompt 前加 `--`，避免 `-i` 变参吞掉 prompt。
 - 图片只从**本次任务所属**的 rollout 内联 base64 提取，不相信 saved_path 或模型文本路径。兼容旧平铺事件与 Codex 0.153 的 `item_completed → item{type:"Extension",kind:"image_gen.generation"}` 嵌套结果；形状以提取函数和 mock 测试为准；清理只能删除本次任务产物，不能以全局“最新会话”猜所有权。本服务单飞不代表其它 Codex 任务不存在。

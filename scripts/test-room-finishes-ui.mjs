@@ -38,10 +38,20 @@ try {
       const hit=new Raycaster(new Vector3(...origin),new Vector3(...direction)).intersectObjects(meshes,false)[0]
       if(!hit)return null
       const material=Array.isArray(hit.object.material)?hit.object.material[hit.face.materialIndex]:hit.object.material
-      return {color:material.color.getHexString(),map:!!material.map,repeat:material.map?.repeat.toArray(),point:hit.point.toArray()}
+      return {type:material.type,bump:!!material.bumpMap,color:material.color.getHexString(),map:!!material.map,repeat:material.map?.repeat.toArray(),point:hit.point.toArray()}
     },{origin,direction})
   }
   await page.click('button[title="显示 Display"]')
+  const material = value => page.select('[aria-label="墙面材质"]', value)
+  await material('tile')
+  assert.equal((await sample([1,1,-1],[-1,0,0])).type,'MeshPhongMaterial')
+  await select('a'); await material('brick')
+  assert.equal((await sample([-1,1,-1],[1,0,0])).bump,true)
+  await material('paint')
+  assert.equal((await sample([-1,1,-1],[1,0,0])).type,'MeshLambertMaterial')
+  await material('')
+  assert.equal((await sample([-1,1,-1],[1,0,0])).type,'MeshPhongMaterial')
+  await material('brick')
   await select('a');await paint('wall','#cc4433');await paint('floor','#33aa55')
   await select('b');await paint('wall','#3366cc');await paint('floor','#ddbb44')
   assert.equal((await sample([-1,1,-1],[1,0,0])).color,'cc4433','shared wall A side')
@@ -72,6 +82,8 @@ try {
   const snapshot=await page.evaluate(()=>structuredClone(window.__store.getState().roomFinishes))
   const packed=await page.evaluate(async()=>await (await import('/src/lib/projectPackage.ts')).exportCompleteProject())
   assert.ok(JSON.parse(packed).roomFinishes.a.wallTexture.image.startsWith('data:image/jpeg;'))
+  assert.equal(JSON.parse(packed).scene.wallMaterial,'tile')
+  assert.equal(JSON.parse(packed).roomFinishes.a.wallMaterial,'brick')
   assert.equal(JSON.parse(packed).roomFinishes.a.ceilingTexture.widthM,2)
   assert.ok(JSON.parse(packed).ceilingTexture.image.startsWith('data:image/jpeg;'))
   const badCeiling=JSON.parse(packed);badCeiling.ceilingTexture.image='bad'
@@ -89,6 +101,8 @@ try {
   assert.equal((await sample([1,1,-1],[-1,0,0])).color,'3366cc')
   await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.loading-veil',{hidden:true})
   assert.equal((await sample([-2,1,0],[0,-1,0])).map,true)
+  assert.equal((await sample([-1,1,-1],[1,0,0])).bump,true)
+  assert.equal((await sample([1,1,-1],[-1,0,0])).type,'MeshPhongMaterial')
   assert.equal(await page.evaluate(()=>window.__store.getState().roomFinishes.a.ceilingTexture.widthM),2)
   await page.click('button[title="显示 Display"]');await select('')
   await (await page.$('[data-surface=wall] input[type=file]')).uploadFile(file)

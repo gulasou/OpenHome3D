@@ -38,7 +38,7 @@ import { randomUUID } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { CODEX_MODEL, CODEX_REASONING_EFFORT, PLAN_REASONING_EFFORT, MODEL_LABEL, MIN_CODEX_VERSION, supportsCodexModel } from './ai-config.mjs'
+import { CODEX_MODEL, CODEX_REASONING_EFFORT, PLAN_CODEX_MODEL, PLAN_REASONING_EFFORT, MODEL_LABEL, MIN_CODEX_VERSION, supportsCodexModel } from './ai-config.mjs'
 import { codexCommand } from './codex-command.mjs'
 import { recognizeDeepSeek } from './deepseek.mjs'
 import { renderWan, downloadWanResult, WAN_MODEL } from './wan.mjs'
@@ -143,6 +143,7 @@ function runCodex(args, timeoutMs) {
       if (remoteOptions.length) {
         delete childEnv.SUPABASE_SERVICE_ROLE_KEY
         delete childEnv.SUPABASE_SECRET_KEY
+        delete childEnv.DASHSCOPE_API_KEY
       }
       child = spawn(command.file, [...command.args, ...remoteOptions, ...args], {
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -363,7 +364,7 @@ async function handleUnderstand(req, res, deepseek) {
     const rp = runCodex(
       [
         'exec',
-        '--model', CODEX_MODEL,
+        '--model', PLAN_CODEX_MODEL,
         '-c', `model_reasoning_effort="${PLAN_REASONING_EFFORT}"`,
         '--skip-git-repo-check',
         '--ephemeral',
@@ -403,7 +404,7 @@ async function handleUnderstand(req, res, deepseek) {
     if (!plan || !(plan.version === 2 ? Array.isArray(plan.spaces) && plan.spaces.length > 0 : plan.overall && Array.isArray(plan.rooms) && plan.rooms.length > 0)) {
       return send(res, { ok: false, code: 'error', error: 'unparseable model output' })
     }
-    send(res, { ok: true, plan, durationMs: Date.now() - started, engine: 'codex', codexModel: CODEX_MODEL, reasoningEffort: PLAN_REASONING_EFFORT })
+    send(res, { ok: true, plan, durationMs: Date.now() - started, engine: 'codex', codexModel: PLAN_CODEX_MODEL, reasoningEffort: PLAN_REASONING_EFFORT })
   } finally {
     if (codexCurrent === current) codexCurrent = null
     if (dir) rmSync(dir, { recursive: true, force: true })
@@ -740,6 +741,7 @@ async function handleStatus(res, deepseek, wan) {
     busyKind: codexCurrent?.kind ?? null,
     model: MODEL_LABEL,
     codexModel: CODEX_MODEL,
+    planCodexModel: PLAN_CODEX_MODEL,
   })
 }
 

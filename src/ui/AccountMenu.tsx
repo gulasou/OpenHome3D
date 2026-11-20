@@ -122,7 +122,7 @@ function LocalAccountMenu() {
         </span>
       </button>
     </div>
-    {open && <PlanDialog compact title="本机邮箱账号 Local email account" label="本机邮箱账号" onDismiss={() => { setOpen(false); setError(''); setDeleteMode(false) }} actions={actions}>
+    {open && <PlanDialog compact className="account-dialog" title="本机邮箱账号 Local email account" label="本机邮箱账号" onDismiss={() => { setOpen(false); setError(''); setDeleteMode(false) }} actions={actions}>
       {!status.available && <p role="alert">{status.error || '本机账号功能不可用 / Local account service unavailable'}</p>}
       {user ? <>
         <p className="caption">当前账号：<strong>{user.nickname}</strong>（{masked}）</p>
