@@ -40,7 +40,7 @@ function readJsonBody(req, limit = AUTH_BODY_LIMIT) {
 
 /** A private loopback server; the session cookie is installed by Electron only. */
 export async function startDesktopServer({ root, dataDir, apiFactory = aiApi, encryptor = null, authFactory = null,
-  cloudConfig, cloudSdkFile = join(root, '..', '.local', 'cloud-auth', 'cloud-auth-sdk.mjs') }) {
+  cloudConfig, cloudFetch, cloudSdkFile = join(root, '..', '.local', 'cloud-auth', 'cloud-auth-sdk.mjs') }) {
   mkdirSync(dataDir, { recursive: true })
   let auth, cloudMode = false
   let authUnavailable = null
@@ -51,7 +51,7 @@ export async function startDesktopServer({ root, dataDir, apiFactory = aiApi, en
     if (authFactory) auth = await authFactory({ dataDir, encryptor })
     else if (cloudMode) {
       const { createCloudAccount } = await import(pathToFileURL(cloudSdkFile).href)
-      auth = createCloudAccount(config, await desktopAccountStorage(dataDir, encryptor))
+      auth = createCloudAccount(config, await desktopAccountStorage(dataDir, encryptor), cloudFetch)
     } else auth = createLocalAuth({ dataDir, encryptor })
     // A saved cloud session may refresh over a slow/offline network; never delay the editor window.
     if (cloudMode) void auth.init().catch(() => {})

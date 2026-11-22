@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, net, safeStorage, shell } from 'electron'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startDesktopServer } from './server.mjs'
@@ -26,6 +26,7 @@ else {
       decrypt: value => safeStorage.decryptString(Buffer.from(value, 'base64')),
     } : null
     local = await startDesktopServer({ root: publicRoot, dataDir: app.getPath('userData'), encryptor,
+      cloudFetch: net.fetch,
       cloudSdkFile: join(appRoot, app.isPackaged ? 'desktop/cloud-auth-sdk.mjs' : '.local/cloud-auth/cloud-auth-sdk.mjs') })
     window = new BrowserWindow({ title: 'OpenHome3D', width: 1440, height: 960, minWidth: 900, minHeight: 600,
       show: false, backgroundColor: '#fbf3e4', icon: join(publicRoot, 'brand/icon-512.png'),
