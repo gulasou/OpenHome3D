@@ -133,14 +133,14 @@ function SelectionView({
       <div className="sel-name">{inst.label}</div>
       <div className="sel-source">{isParametric ? '内建 built-in' : '导入模型 imported model'}</div>
       {measured ? <div className="furniture-dimensions">
-        {(['实际宽度（米）','实际高度（米）','实际深度（米）'] as const).map((label,axis)=><NumberInput key={label} label={label}
+        {(['实际宽度（米）','实际高度（米）','实际长度（米）'] as const).map((label,axis)=><NumberInput key={label} label={label}
           value={inst.dimensions ? inst.dimensions[axis]*inst.scale : measured[axis]} min={.01} max={100*inst.scale} step={.05}
           onCommit={value=>{
             const dimensions = inst.dimensions ? [...inst.dimensions] : measured.map(v=>v/inst.scale)
             dimensions[axis]=value/inst.scale
             useStore.getState().setFurnitureDimensions(inst.id,dimensions as [number,number,number])
           }}/>) }
-        <p className="caption">宽、高、深可独立调整，会改变模型比例。</p>
+        <p className="caption">长、宽、高可独立调整，会改变模型比例。</p>
         {inst.dimensions && <GhostButton onClick={()=>resetShape(inst.id)}>恢复默认尺寸 Reset dimensions</GhostButton>}
       </div> : <p className="caption">正在读取模型尺寸…</p>}
       {upload&&<GhostButton onClick={()=>setMountSettings(true)}>壁挂设置 Wall mounting settings</GhostButton>}

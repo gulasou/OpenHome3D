@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Box3, Vector3 } from 'three'
 import { del } from 'idb-keyval'
 import { useStore } from '../../state/store'
 import {
@@ -37,14 +38,19 @@ const TYPES: FurnitureType[] = [
 type BrandFilter = 'ALL' | Brand
 type TypeFilter = 'ALL' | FurnitureType
 
-/** Aim the thumbnail camera at the model's approximate bbox center, once. */
-function Aim({ y }: { y: number }) {
-  const camera = useThree((s) => s.camera)
-  const invalidate = useThree((s) => s.invalidate)
+/** Frame the rendered geometry, including models hanging above the origin. */
+function Aim() {
+  const { scene, camera, invalidate } = useThree()
   useEffect(() => {
-    camera.lookAt(0, y, 0)
+    const bounds = new Box3().setFromObject(scene)
+    if (bounds.isEmpty()) return
+    const center = bounds.getCenter(new Vector3())
+    const size = bounds.getSize(new Vector3())
+    const distance = 2.85 * Math.max(size.x, size.y, size.z)
+    camera.position.set(1, 0.8, 1).setLength(distance).add(center)
+    camera.lookAt(center)
     invalidate()
-  }, [camera, invalidate, y])
+  }, [scene, camera, invalidate])
   return null
 }
 
@@ -107,9 +113,6 @@ function ParamThumbWorker() {
   if (!job) return null
   const { def } = job
   const Comp = PARAMETRIC_COMPONENTS[def.id]
-  const h = def.height ?? 1
-  const maxDim = Math.max(def.footprint[0], def.footprint[1], h)
-  const d = 1.8 * maxDim
 
   const finish = (url: string) => {
     paramThumbCache.set(def.id, url)
@@ -129,12 +132,12 @@ function ParamThumbWorker() {
         key={def.id}
         dpr={1}
         gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}
-        camera={{ fov: 22, position: [d, 0.8 * d, d], near: 0.01, far: 100 }}
+        camera={{ fov: 32, near: 0.01, far: 100 }}
         style={{ background: '#fdf6e9' }}
       >
         <ambientLight intensity={0.95} />
         <directionalLight position={[3, 5, 2]} intensity={1.7} color="#fff2df" />
-        <Aim y={h / 2} />
+        <Aim />
         {Comp ? <Comp params={defaultParams(def)} /> : null}
         <Capture onShot={finish} />
       </Canvas>
@@ -281,11 +284,12 @@ export default function ModelBrowser({ mode }: { mode: 'swap' | 'add' }) {
 
   return (
     <div className="modal-overlay">
-      <div className="modal-panel" data-modal="">
+      <div className="modal-panel model-browser" data-modal="" role="dialog" aria-labelledby="model-browser-title">
         <div className="modal-head">
-          <span className="modal-title">{mode === 'swap' ? '换模 Swap model' : '添加家具 Add furniture'}</span>
+          <h2 className="modal-title" id="model-browser-title">{mode === 'swap' ? '换模' : '添加家具'} <small>{mode === 'swap' ? 'Swap model' : 'Add furniture'}</small></h2>
           <input
             className="input search"
+            aria-label="搜索模型 Search models"
             placeholder="搜索模型 Search models…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -331,23 +335,26 @@ export default function ModelBrowser({ mode }: { mode: 'swap' | 'add' }) {
           </div>
         </div>
 
-        <div className="mb-grid">
-          <ParamThumbWorker />
-          {visible.map((def) => (
-            <Card
-              key={def.id}
-              def={def}
-              mode={mode}
-              current={def.id === currentModelId}
-              onPick={() => pick(def)}
-              onDelete={def.kind === 'upload' ? () => deleteUpload(def) : undefined}
-            />
-          ))}
-          {visible.length === 0 && (
-            <p className="hint" style={{ gridColumn: '1 / -1' }}>
-              没有匹配的模型 No models match these filters.
-            </p>
-          )}
+        <div className="mb-results">
+          <p className="mb-count" role="status">{visible.length} 个模型</p>
+          <div className="mb-grid">
+            <ParamThumbWorker />
+            {visible.map((def) => (
+              <Card
+                key={def.id}
+                def={def}
+                mode={mode}
+                current={def.id === currentModelId}
+                onPick={() => pick(def)}
+                onDelete={def.kind === 'upload' ? () => deleteUpload(def) : undefined}
+              />
+            ))}
+            {visible.length === 0 && (
+              <p className="mb-empty">
+                没有匹配的模型 No models match these filters.
+              </p>
+            )}
+          </div>
         </div>
       </div>
       {adding && (

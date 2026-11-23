@@ -29,8 +29,9 @@ export default function OperationsLinks() {
     return ()=>{active=false}
   },[])
   const dismiss=()=>{if(latest)localStorage.setItem(storageKey,latest.id);setLatest(undefined)}
-  return <><button className="link-btn sb-feedback" onClick={()=>setView('feedback')}>反馈 / 我的工单</button>
+  return <><div className="sb-support"><button className="link-btn" onClick={()=>setView('feedback')}>反馈 / 我的工单</button>
     <button className="link-btn" onClick={()=>{dismiss();setView('versions')}}>版本记录{latest?' · 新版本 '+latest.version:''}</button>
+    </div>
     {latest && <div role="status">发现新版本 {latest.version} <button onClick={()=>{dismiss();setView('versions')}}>查看</button> <button onClick={dismiss}>忽略</button></div>}
     {view && <PlanDialog compact title={view==='feedback'?'我的工单':'版本记录'} label={view==='feedback'?'我的工单':'版本记录'} onDismiss={()=>setView(null)} actions={<button className="btn" onClick={()=>setView(null)}>关闭</button>}>
       <div className="ops-content">{view==='feedback'?<Tickets/>:<History/>}</div></PlanDialog>}
