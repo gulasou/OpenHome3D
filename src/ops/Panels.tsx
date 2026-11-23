@@ -15,7 +15,7 @@ function useList<T>(view:string,filter:Record<string,string>={}) {
 }
 function useAction(refresh:()=>void) {
   const [busy,setBusy]=useState(false),[error,setError]=useState('')
-  return {busy,error,run:async(action:()=>Promise<unknown>)=>{
+  return {busy,error,clearError:()=>setError(''),run:async(action:()=>Promise<unknown>)=>{
     if(busy)return
     setBusy(true);setError('')
     try{await action();refresh()}catch(e){setError(readableError(e))}finally{setBusy(false)}
@@ -31,22 +31,57 @@ function TexturePreview({user,id}:{user:string;id:string}) {
 }
 export function Materials({user}:{user:string}) {
   const [kind,setKind]=useState<'model'|'texture'>('model')
-  return <><label>素材类型 <select value={kind} onChange={e=>setKind(e.target.value as typeof kind)}>
-    <option value="model">模型</option><option value="texture">贴图</option></select></label>
-    <ReviewList key={kind} user={user} textures={kind==='texture'}/></>
-}
-function ReviewList({user,textures}:{user:string;textures:boolean}) {
+  const textures=kind==='texture',label=textures?'贴图':'模型'
+  const pageSize=textures?CLOUD_TEXTURE_PAGE_SIZE:20
   const [state,setState]=useState<ModelState>('pending'),[selected,select]=useState(''),[reason,setReason]=useState('')
   const [page,setPage]=useState(0)
-  const list=useRemote<(ReviewedModel|CloudTexture)[]>(async()=>textures
-    ? cloudTextureRequest('list',{userId:user,scope:'review',page,state})
-    : (await browserOperations()).list<ReviewedModel>('models',page,{state}),[user,textures,state,page])
-  const act=useAction(()=>{select('');setReason('');list.reload()})
-  const decide=(m:ReviewedModel|CloudTexture,next:ModelState)=>act.run(async()=>textures
-    ? cloudTextureRequest('review',{userId:user,id:m.id,revision:m.review_revision,state:next,reason})
-    : (await browserOperations()).review(m.id,m.review_revision,next,reason))
-  const label=textures?'贴图':'模型'
-  return <><div className="ops-actions"><label>审核状态 <select value={state} onChange={e=>{setState(e.target.value as ModelState);select('');setReason('');setPage(0)}}>{Object.entries(modelStates).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><button onClick={list.reload}>刷新</button></div>
+  const [bulkResult,setBulkResult]=useState('')
+  const fetchPage=async(index:number)=>textures
+    ? cloudTextureRequest('list',{userId:user,scope:'review',page:index,state})
+    : (await browserOperations()).list<ReviewedModel>('models',index,{state})
+  const list=useRemote(()=>fetchPage(page),[user,textures,state,page])
+  const resetSelection=()=>{select('');setReason('')}
+  const act=useAction(()=>{resetSelection();list.reload()})
+  type ReviewTarget=Pick<ReviewedModel|CloudTexture,'id'|'review_revision'>
+  const review=async(m:ReviewTarget,next:ModelState,reviewReason:string)=>textures
+    ? cloudTextureRequest('review',{userId:user,id:m.id,revision:m.review_revision,state:next,reason:reviewReason})
+    : (await browserOperations()).review(m.id,m.review_revision,next,reviewReason)
+  const decide=(m:ReviewTarget,next:ModelState)=>act.run(async()=>{
+    setBulkResult('')
+    await review(m,next,reason)
+  })
+  const approveAll=()=>act.run(async()=>{
+    setBulkResult('')
+    // Collect every page before approvals change the pending list's offsets.
+    const pending=new Map<string,ReviewTarget>()
+    for (let index=0;;index++) {
+      const rows=await fetchPage(index)
+      for (const {id,review_revision} of rows) pending.set(id,{id,review_revision})
+      if (rows.length<pageSize) break
+    }
+    if (!pending.size) {setPage(0);return}
+    if (!confirm(`确认通过并上架全部 ${pending.size} 个待审${label}（含其他分页）？`)) return
+    let approved=0,firstError=''
+    for (const item of pending.values()) {
+      try {await review(item,'published','');approved++}
+      catch (error) {firstError ||= readableError(error)}
+    }
+    setPage(0)
+    const failed=pending.size-approved
+    if (failed) {
+      resetSelection()
+      list.reload()
+      throw new Error(`已通过 ${approved} 个${label}，${failed} 个未能通过。首个错误：${firstError}`)
+    }
+    setBulkResult(`已通过并上架 ${approved} 个${label}`)
+  })
+  const changeFilter=()=>{resetSelection();act.clearError();setBulkResult('');setPage(0)}
+  return <><label>素材类型 <select value={kind} disabled={act.busy} onChange={e=>{setKind(e.target.value as typeof kind);setState('pending');changeFilter()}}>
+    <option value="model">模型</option><option value="texture">贴图</option></select></label>
+    <div className="ops-actions"><label>审核状态 <select value={state} disabled={act.busy} onChange={e=>{setState(e.target.value as ModelState);changeFilter()}}>{Object.entries(modelStates).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><button disabled={act.busy} onClick={list.reload}>刷新</button>
+      {state==='pending' && <button className="ops-approve" disabled={act.busy || !list.value || (!page && !list.value.length)} onClick={()=>void approveAll()}>{act.busy?'处理中…':'全部通过'}</button>}
+    </div>
+    {bulkResult && <p role="status">{bulkResult}</p>}
     <Status error={act.error||list.error} loading={!list.value}/>{list.value?.length===0 && <p>当前状态暂无{label}</p>}
     {list.value?.map(m=><article className="ops-item" key={m.id}><div className="model-heading"><img src={m.thumbnail} alt="" width="80" height="80"/><div><strong>{m.name}</strong><p>{'surface' in m ? {wall:'墙面',floor:'地板',ceiling:'天花板'}[m.surface]+' · '+m.width_m+' 米' : m.category} · {(m.byte_size/1048576).toFixed(1)} MB</p></div>
       <button onClick={()=>{select(selected===m.id?'':m.id);setReason('')}}>{selected===m.id?'收起':'查看'+label}</button></div>
@@ -54,7 +89,7 @@ function ReviewList({user,textures}:{user:string;textures:boolean}) {
       {selected===m.id && <>{textures?<TexturePreview id={m.id} user={user}/>:<Suspense fallback={<p>正在打开预览…</p>}><Preview id={m.id} user={user}/></Suspense>}
       <fieldset disabled={act.busy} className="ops-form">{['pending','published'].includes(state) && <label>审核原因（驳回或下架必填）<input value={reason} maxLength={500} onChange={e=>setReason(e.target.value)}/></label>}
       <div className="ops-actions">{state==='pending'?<><button onClick={()=>void decide(m,'published')}>通过并上架</button><button disabled={!reason.trim()} onClick={()=>void decide(m,'rejected')}>驳回</button></>:state==='published'?<button disabled={!reason.trim()} onClick={()=>void decide(m,'offline')}>下架{label}</button>:<button onClick={()=>void decide(m,'pending')}>重新送审</button>}</div></fieldset></>}
-    </article>)}<Pager page={page} pageSize={textures?CLOUD_TEXTURE_PAGE_SIZE:20} count={list.value?.length??0} onPage={setPage}/>
+    </article>)}<Pager page={page} pageSize={pageSize} count={list.value?.length??0} onPage={next=>{if(!act.busy)setPage(next)}}/>
   </>
 }
 export function Grants() {

@@ -53,6 +53,8 @@ export async function approveTexture(page, click) {
   await page.select('main select', 'texture')
   await click('查看贴图')
   await page.waitForFunction(() => document.querySelector('img[alt="送审贴图原图"]')?.naturalWidth === 48)
-  await click('通过并上架')
+  page.once('dialog',dialog=>dialog.accept())
+  await click('全部通过')
+  await page.waitForFunction(() => document.body.innerText.includes('已通过并上架 1 个贴图'))
   await page.waitForFunction(() => document.body.innerText.includes('当前状态暂无贴图'))
 }
