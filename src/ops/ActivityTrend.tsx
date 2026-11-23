@@ -36,6 +36,8 @@ export default function ActivityTrend({daily,metric,setMetric}: {
         <text x={48} y={y(value)+4} textAnchor="end">{value}</text>
       </g>)}
       {ticks.map(i=><text key={i} x={x(i)} y={180} textAnchor="middle">{daily[i].day.slice(5)}</text>)}
+      <defs><linearGradient id="trend-fill" x2="0" y2="1"><stop stopColor="#378573" stopOpacity=".22"/><stop offset="1" stopColor="#378573" stopOpacity=".02"/></linearGradient></defs>
+      <polygon fill="url(#trend-fill)" points={x(0)+',157 '+daily.map((d,i)=>x(i)+','+y(d[metric])).join(' ')+' '+x(daily.length-1)+',157'}/>
       <polyline fill="none" stroke="#175f70" strokeWidth={3} points={daily.map((d,i)=>x(i)+','+y(d[metric])).join(' ')}/>
       <circle cx={x(index)} cy={y(daily[index][metric])} r={5} fill="#175f70"/>
       <g onPointerLeave={()=>setHoverIndex(null)} onPointerCancel={()=>setHoverIndex(null)}>

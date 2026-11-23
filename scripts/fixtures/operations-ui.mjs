@@ -94,6 +94,13 @@ export async function checkOperationsPage({page,click:clickNow,service,accounts,
   assert.deepEqual(await dateSelection(),dragged,'clicking a different day keeps the slider date')
   await page.mouse.move(box.x+box.width/2,y)
   await page.waitForSelector(tooltip,{hidden:true})
+  const viewport=page.viewport()
+  for (const width of [390,779,1440]) {
+    await page.setViewport({...viewport,width})
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overview fits '+width+' px')
+  }
+  await page.screenshot({path:'.local/cloud-models-ui/overview.png',fullPage:true})
+  await page.setViewport(viewport)
   assert.equal(await page.$('canvas'),null)
   console.log('Operations browser: real model preview, single and cross-page approval, ticket reply/close, release, role grant, audit and metrics passed')
 }

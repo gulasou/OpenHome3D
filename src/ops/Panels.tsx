@@ -84,11 +84,11 @@ export function Materials({user}:{user:string}) {
     {bulkResult && <p role="status">{bulkResult}</p>}
     <Status error={act.error||list.error} loading={!list.value}/>{list.value?.length===0 && <p>当前状态暂无{label}</p>}
     {list.value?.map(m=><article className="ops-item" key={m.id}><div className="model-heading"><img src={m.thumbnail} alt="" width="80" height="80"/><div><strong>{m.name}</strong><p>{'surface' in m ? {wall:'墙面',floor:'地板',ceiling:'天花板'}[m.surface]+' · '+m.width_m+' 米' : m.category} · {(m.byte_size/1048576).toFixed(1)} MB</p></div>
-      <button onClick={()=>{select(selected===m.id?'':m.id);setReason('')}}>{selected===m.id?'收起':'查看'+label}</button></div>
+      <button aria-expanded={selected===m.id} onClick={()=>{select(selected===m.id?'':m.id);setReason('')}}>{selected===m.id?'收起':'查看'+label}</button></div>
       {m.review_reason && <p>上次原因 · {m.review_reason}</p>}
       {selected===m.id && <>{textures?<TexturePreview id={m.id} user={user}/>:<Suspense fallback={<p>正在打开预览…</p>}><Preview id={m.id} user={user}/></Suspense>}
       <fieldset disabled={act.busy} className="ops-form">{['pending','published'].includes(state) && <label>审核原因（驳回或下架必填）<input value={reason} maxLength={500} onChange={e=>setReason(e.target.value)}/></label>}
-      <div className="ops-actions">{state==='pending'?<><button onClick={()=>void decide(m,'published')}>通过并上架</button><button disabled={!reason.trim()} onClick={()=>void decide(m,'rejected')}>驳回</button></>:state==='published'?<button disabled={!reason.trim()} onClick={()=>void decide(m,'offline')}>下架{label}</button>:<button onClick={()=>void decide(m,'pending')}>重新送审</button>}</div></fieldset></>}
+      <div className="ops-actions">{state==='pending'?<><button className="ops-approve" onClick={()=>void decide(m,'published')}>通过并上架</button><button disabled={!reason.trim()} onClick={()=>void decide(m,'rejected')}>驳回</button></>:state==='published'?<button disabled={!reason.trim()} onClick={()=>void decide(m,'offline')}>下架{label}</button>:<button onClick={()=>void decide(m,'pending')}>重新送审</button>}</div></fieldset></>}
     </article>)}<Pager page={page} pageSize={pageSize} count={list.value?.length??0} onPage={next=>{if(!act.busy)setPage(next)}}/>
   </>
 }
