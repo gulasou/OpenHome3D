@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
-import { Line } from '@react-three/drei'
+import { Edges, Line } from '@react-three/drei'
 import { useStore } from '../state/store'
 import type { ArchitecturalOpening, ArchitecturalPlan, ArchitecturalSpace, ArchitecturalWall, PlanPoint } from '../state/architecture'
 import { architecturalFloorPieces, architecturalStairSolids, clipPolygonHalfPlane, clipSegmentToPolygon, clipVerticalRange, floorPieces, isConvexPolygon, pointInPolygon, polygonArea, polygonBoundarySegments, splitWallSolid, stairBaseElevation, validateArchitecturalOpening, wallFootprint, wallLength } from '../gen/architectureGeometry'
+import { toonGradientMap } from '../lib/toon'
 import { PALETTE, SHELL } from '../models/palette'
 import { wallTextureUV } from './wallTextureUV'
 import { useWallMountDraft } from '../state/wallMountDraft'
@@ -18,7 +19,8 @@ function Box({ size, position, color = SHELL.wall, glass = false, cutHeight = In
   if (!range) return null
   return <mesh castShadow receiveShadow position={[position[0], (range.bottom + range.top) / 2, position[2]]}>
     <boxGeometry args={[size[0], range.top - range.bottom, size[2]]} />
-    <meshStandardMaterial color={color} roughness={glass ? 0.1 : 0.85} transparent={glass} opacity={glass ? 0.35 : 1} depthWrite={!glass} />
+    <meshToonMaterial color={color} gradientMap={toonGradientMap()} transparent={glass} opacity={glass ? 0.35 : 1} depthWrite={!glass} />
+    {!glass && <Edges threshold={20} lineWidth={1} color={PALETTE.ink} />}
   </mesh>
 }
 
@@ -40,7 +42,8 @@ function PolygonSolid({ polygon, bottom, height, color = SHELL.wall, wall = fals
   }, [polygon, bottom, height, wall, home, finishKey])
   useEffect(() => () => geometry.dispose(), [geometry])
   return <mesh castShadow receiveShadow geometry={geometry}>
-    {wall ? <FinishMaterials geometry={geometry} color={color} /> : <meshStandardMaterial color={color} roughness={0.85} />}
+    {wall ? <FinishMaterials geometry={geometry} color={color} /> : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
+    <Edges threshold={20} lineWidth={1} color={PALETTE.ink} />
   </mesh>
 }
 

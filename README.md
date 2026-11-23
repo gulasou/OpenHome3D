@@ -13,7 +13,7 @@
 
 ---
 
-OpenHome3D is the open-source edition of **家居生成器 Cartoon (Home Generator Cartoon)**. Start from a studio, one-bedroom, or two-bedroom home; let the seeded layout engine furnish it; then edit rooms, openings, structure, and furniture in a 3D scene with realistic material shading.
+OpenHome3D is the open-source edition of **家居生成器 Cartoon (Home Generator Cartoon)**. Start from a studio, one-bedroom, or two-bedroom home; let the seeded layout engine furnish it; then edit rooms, openings, structure, and furniture in a cel-shaded 3D diorama.
 
 The [online demo](https://yuyou-dev.github.io/OpenHome3D/) runs entirely in the browser. Install the project locally to unlock the new Codex AI workflow.
 
@@ -26,7 +26,7 @@ Windows 桌面安装版：`npm run dist:win` 生成 `release/` 下的安装程�
 The latest milestone adds a real AI layer to OpenHome3D, not just another editor control. Your own local [Codex CLI](https://github.com/openai/codex) gives the app two optional superpowers:
 
 1. **Understand a floor plan** — import a PNG or JPEG; Codex traces room polygons, walls, doors, windows, balconies, stairs and voids. Recognition opens a source/geometry comparison automatically; optionally choose **Edit furniture**, place furniture plan symbols, then **Generate 3D** to build the matching scene. Your current home changes only after explicit confirmation.
-2. **Repaint the 3D scene** — turn the current composition into a photorealistic, cinematic, anime, cyberpunk, watercolor, clay, or cel-style image, while keeping the room layout and camera framing as the guide.
+2. **Repaint the 3D scene** — turn the current cartoon composition into a photorealistic, cinematic, anime, cyberpunk, watercolor, clay, or cel-style image, while keeping the room layout and camera framing as the guide.
 
 | Editable OpenHome3D scene | Example local AI repaint |
 | --- | --- |
@@ -45,7 +45,7 @@ The image on the right is an example repaint from the scene on the left. Generat
 - **A furnished whole home in one click** — 8 room types and 3 home templates; the same seed recreates the same layout.
 - **An editable floor plan in 3D** — drag and resize template rooms, or import precise polygons and independent walls. Imported structures offer scale calibration, wall dimensions and hosted opening edits; stairs, voids and bay ledges retain distinct geometry.
 - **A room that feels like yours** — browse 337 bundled CC0 models, tune 18 parametric pieces, upload your own model, then move, rotate, duplicate, resize, or swap furniture.
-- **Real-time 3D** with physically based materials, contact shadows, isometric and perspective cameras, and exportable projects.
+- **A stylized presentation** — flat cel-shaded colors, ink outlines, soft shadows, isometric and perspective cameras, plus exportable project files.
 - **Edits that survive regeneration** — hand-added, edited, locked and legacy furniture stays through Shuffle; density only rebuilds unprotected automatic decorations. Room resizing clamps existing positions, and changed wall connections are repaired with a notice when an opening must be removed.
 - **Recovery and fast discovery** — 50-step session undo/redo, Chinese/English model search, and whole-home camera fitting on first load, reset and projection changes.
 - **An AI-assisted concept image** — import a plan or repaint the designed room locally through Codex.
@@ -253,7 +253,7 @@ Check my current OpenHome3D changes, run the appropriate verification, and show 
 ### Use the traditional GitHub flow
 
 1. Fork the repository and create a focused branch.
-2. Make one coherent change and follow the rendering and UI conventions in `AGENTS.md`.
+2. Make one coherent change and preserve the cel-shaded rendering and Neo-Brutalism UI conventions.
 3. Run `npm run build`; run `npm run smoke` for layout changes and `npm run companion:test` for Companion changes.
 4. Open a Pull Request that explains the user-visible outcome and how you verified it.
 

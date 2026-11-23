@@ -1,6 +1,6 @@
 import { getModel, type FurnitureInstance } from './registry'
 import { isWallColor } from './palette'
-export const DEFAULT_LAMP_LIGHT = { enabled: true, intensity: 20, color: '#FFE2B5' }
+export const DEFAULT_LAMP_LIGHT = { enabled: true, intensity: 40, color: '#FFE2B5' }
 export const supportsLampLight = (id: string) => {
   const def = getModel(id)
   return !!def && def.type === 'LIGHTING' && def.kind !== 'upload' && !id.includes('ceiling-fan')

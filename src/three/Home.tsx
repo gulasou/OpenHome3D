@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
+import { Edges } from '@react-three/drei'
 import { useStore } from '../state/store'
 import { homeAABB, type RoomDef } from '../state/home'
 import { clampedDoorways, deriveWalls, WALL_T, type WallSegment } from '../gen/walls'
+import { EDGE } from '../models/parametric/shared'
 import { SHELL } from '../models/palette'
+import { toonGradientMap } from '../lib/toon'
 import { WallMaterial } from './WallTexture'
 import { wallTextureUV } from './wallTextureUV'
 import { useWallMountDraft } from '../state/wallMountDraft'
@@ -17,7 +20,7 @@ const DOOR_H = 2.05
 const SLAB_H = 0.15
 const SLAB_OVERHANG = 0.25
 
-/** Room shell mesh with cast and receive shadows. */
+/** Standard toon shell mesh with cast/receive shadows and a dark outline. */
 function WallMesh({
   geometry,
   args,
@@ -49,7 +52,8 @@ function WallMesh({
   useEffect(() => () => finished?.dispose(), [finished])
   return (
     <mesh castShadow receiveShadow geometry={finished ?? source} position={position}>
-      {finished ? <FinishMaterials geometry={finished} color={color} floor={floor} /> : wall || floor ? <WallMaterial color={color} floor={floor} /> : <meshStandardMaterial color={color} roughness={0.85} />}
+      {finished ? <FinishMaterials geometry={finished} color={color} floor={floor} /> : wall || floor ? <WallMaterial color={color} floor={floor} /> : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
+      <Edges threshold={20} lineWidth={1} color={EDGE} />
     </mesh>
   )
 }

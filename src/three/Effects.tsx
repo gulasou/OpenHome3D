@@ -1,10 +1,10 @@
 import { EffectComposer, N8AO } from '@react-three/postprocessing'
 
-/** Contact shadows where furnishings meet the floor and walls. */
+/** Ambient occlusion only, tinted soft purple for the pastel-shadow cartoon look. */
 export default function Effects() {
   return (
     <EffectComposer>
-      <N8AO halfRes quality="performance" aoRadius={0.3} intensity={1.2} color="#57504a" />
+      <N8AO halfRes quality="performance" aoRadius={0.4} intensity={1.1} color="#9e8cc9" />
     </EffectComposer>
   )
 }

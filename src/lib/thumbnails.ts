@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { get } from 'idb-keyval'
 import { MODEL_BLOB_KEY } from '../three/runtime'
-import { disposeModel } from '../three/disposeModel'
+import { applyToon } from './toon'
 import type { ModelDef } from '../models/registry'
 
 /** idb-keyval key for a reference photo attached to a furniture instance (or upload model). */
@@ -10,10 +10,12 @@ export const REFPHOTO_KEY = (instanceId: string, n: number): string => `refphoto
 
 /* ---------------------------------------------------------------------------
    Offscreen thumbnail renderer (vanilla three, no R3F).
-   Source materials, lazy singleton WebGLRenderer and a data-URL cache.
+   Toon colors + EdgesGeometry look matching the 3D view, lazy singleton
+   WebGLRenderer, data-URL cache with in-flight dedupe.
 --------------------------------------------------------------------------- */
 
 const SIZE = 160
+const EDGE_COLOR = 0x2e2a26
 const CLEAR_COLOR = 0xfdf6e9
 
 let renderer: THREE.WebGLRenderer | null = null
@@ -87,13 +89,22 @@ async function loadModel(def: ModelDef): Promise<THREE.Object3D> {
   return gltf.scene
 }
 
+/** Toon-ify materials (keeping the asset's own colors) and add dark edge lines. */
+function stylize(root: THREE.Object3D): void {
+  applyToon(root)
+  const meshes: THREE.Mesh[] = []
+  root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh)
+  })
+  for (const m of meshes) {
+    const edges = new THREE.EdgesGeometry(m.geometry, 20)
+    m.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: EDGE_COLOR })))
+  }
+}
+
 async function renderThumbnail(def: ModelDef): Promise<string> {
   const model = await loadModel(def)
-  model.traverse((object) => {
-    const mesh = object as THREE.Mesh
-    if (!mesh.isMesh) return
-    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) material.side = THREE.DoubleSide
-  })
+  stylize(model)
 
   // normalize: center at origin, fit inside a ~1.4 unit box
   const box = new THREE.Box3().setFromObject(model)
@@ -107,7 +118,7 @@ async function renderThumbnail(def: ModelDef): Promise<string> {
 
   const scene = new THREE.Scene()
   scene.add(group)
-  scene.add(new THREE.HemisphereLight(0xf4f7ff, 0xc8b8a4, 1.4))
+  scene.add(new THREE.HemisphereLight(0xfff6e8, 0xd9c8e8, 1.4))
   const dir = new THREE.DirectionalLight(0xfff2df, 1.2)
   dir.position.set(2, 3, 2)
   scene.add(dir)
@@ -123,7 +134,18 @@ async function renderThumbnail(def: ModelDef): Promise<string> {
   rd.render(scene, cam)
   const url = rd.domElement.toDataURL('image/png')
 
-  disposeModel(model)
+  // dispose everything created for this thumbnail — EXCEPT the toon materials
+  // (shared cache in lib/toon, reused across renders)
+  scene.traverse((o) => {
+    const withGeom = o as THREE.Mesh | THREE.LineSegments
+    if (withGeom.geometry) withGeom.geometry.dispose()
+    const mat = (withGeom as THREE.Mesh).material
+    if (mat) {
+      ;(Array.isArray(mat) ? mat : [mat]).forEach((m) => {
+        if (!m.userData.shared) m.dispose()
+      })
+    }
+  })
 
   return url
 }

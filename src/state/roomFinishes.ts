@@ -2,7 +2,7 @@ import type { HomeDef } from './home'
 import { isWallColor } from '../models/palette'
 import { validWallTexture, type WallTextureRef } from '../lib/wallTexture'
 
-export const WALL_MATERIALS = { toon: '标准墙面', tile: '亮面瓷砖', paint: '哑光乳胶漆', brick: '凹凸砖纹' } as const
+export const WALL_MATERIALS = { toon: '原有卡通', tile: '亮面瓷砖', paint: '哑光乳胶漆', brick: '凹凸砖纹' } as const
 export type WallSurface = keyof typeof WALL_MATERIALS
 export const isWallSurface = (value: unknown): value is WallSurface =>
   typeof value === 'string' && Object.hasOwn(WALL_MATERIALS, value)

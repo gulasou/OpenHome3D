@@ -169,10 +169,7 @@ try {
       await page.waitForFunction(() => !!window.__store && !!window.__three?.get().controls)
       await page.waitForSelector('.loading-veil', { hidden: true, timeout: 20000 })
       if (await page.$('.sidebar.collapsed')) await page.click('.edge-toggle')
-      await page.waitForFunction(() => {
-        const sidebar = document.querySelector('.sidebar')
-        return !sidebar.classList.contains('collapsed') && sidebar.getAnimations().length === 0
-      })
+      await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().width >= parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sidebar-w')) - 1)
       await clickText(page, '整宅 Home', '.seg-btn')
       await page.waitForSelector('.sidebar input[type=file][accept="image/png,image/jpeg"]')
       await page.evaluate(() => {
@@ -264,7 +261,7 @@ try {
       })
       assert.ok(floor.vertices > 0 && floor.area > 0, 'actual floor mesh is present')
       assert.equal(floor.voidCovered, false, 'actual floor triangles must not fill the void')
-      assert.ok(floor.material.length > 0 && floor.material.every(type => type === 'MeshStandardMaterial'), `floor uses standard materials: ${floor.material}`)
+      assert.ok(floor.material.length > 0 && floor.material.every(type => type === 'MeshToonMaterial'), `floor keeps toon materials: ${floor.material}`)
 
       await page.click('.plan-minimap-img')
       await page.waitForSelector(originalSelector)

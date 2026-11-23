@@ -22,7 +22,7 @@ import {
 import { PRESET_GROUPS, PRESERVE_TEXTURE_PROMPT, presetFragments, presetLabel } from '../../lib/aiPresets'
 
 const DEFAULT_PROMPT =
-  'Transform this 3D room preview into a photorealistic interior photograph. ' +
+  'Transform this stylized 3D cartoon room preview into a photorealistic interior photograph. ' +
   'STRICTLY preserve the exact camera angle and framing — same margins around the home, no cropping, no zooming, no recomposing — ' +
   'the room shell (walls, window and door positions and sizes), ' +
   'and the number, type, position, orientation and proportions of every furniture piece — do not add, remove, move or substitute anything. ' +
