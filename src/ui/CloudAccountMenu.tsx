@@ -100,7 +100,7 @@ export default function CloudAccountMenu() {
         <span><strong>{user?.nickname ?? '邮箱登录 / 注册'}</strong><small>{user ? maskEmail(user.email) : '在线账号，可选'}</small></span>
       </button>
     </div>
-    {open && <PlanDialog compact title="邮箱账号 Email account" label="邮箱账号" onDismiss={dismiss} actions={<>
+    {open && <PlanDialog compact className="account-dialog" title="邮箱账号 Email account" label="邮箱账号" onDismiss={dismiss} actions={<>
       <GhostButton disabled={busy} onClick={dismiss}>{user ? '完成 Done' : '取消 Cancel'}</GhostButton>
       {!user && <PrimaryButton disabled={busy || !status.available} onClick={() => void submit()}>{busy ? '正在处理…' : titles[mode]}</PrimaryButton>}
     </>}>

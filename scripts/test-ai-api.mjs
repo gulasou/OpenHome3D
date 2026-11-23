@@ -98,6 +98,7 @@ try {
   const status = await fetch(`${base}/status`).then(response => response.json())
   assert.equal(status.codex.available, true)
   assert.equal(status.codexModel, 'gpt-6-astra')
+  assert.equal(status.planCodexModel, 'gpt-6.2-astra')
   assert.equal(status.model, 'GPT-6 Astra · image_gen')
   checks++
   configure()
@@ -195,9 +196,9 @@ try {
   const understood = await request('understand')
   assert.equal(understood.ok, true)
   assert.equal(understood.plan.rooms[0].name, 'Living')
-  assert.equal(understood.codexModel, 'gpt-6-astra')
+  assert.equal(understood.codexModel, 'gpt-6.2-astra')
   const understandArgs = events().find(event => event.type === 'exec').args
-  assert.equal(understandArgs[understandArgs.indexOf('--model') + 1], 'gpt-6-astra')
+  assert.equal(understandArgs[understandArgs.indexOf('--model') + 1], 'gpt-6.2-astra')
   assert.ok(understandArgs.includes('model_reasoning_effort="medium"'))
   assert.equal(understandArgs[understandArgs.indexOf('-s') + 1], 'read-only')
   assert.ok(understandArgs.includes('--ephemeral') && understandArgs.includes('--output-schema'))

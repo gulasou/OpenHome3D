@@ -62,7 +62,7 @@ export function createRemoteAi(client: SupabaseClient) {
     async status({ userId }: { userId: string }) {
       await user(userId)
       const result = await client.rpc('home3d_ai_status'); check(result.error)
-      return { online: result.data?.online === true, available: result.data?.available === true }
+      return { online: result.data?.online === true, available: result.data?.available === true, wanAvailable: result.data?.wan_available === true }
     },
     async reserve({ userId, id, kind }: { userId: string; id: string; kind: RemoteAiKind }) {
       await user(userId)

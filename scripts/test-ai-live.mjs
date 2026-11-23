@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { aiApi } from './ai-api.mjs'
-import { CODEX_MODEL } from './ai-config.mjs'
+import { CODEX_MODEL, PLAN_CODEX_MODEL } from './ai-config.mjs'
 import { appUrl, launchBrowser, preparePage } from './lib/browser.mjs'
 
 if (!process.argv.includes('--run')) {
@@ -27,17 +27,18 @@ async function request(endpoint, body) {
   })
   const result = await res.json()
   assert.equal(result.ok, true, `${endpoint}: ${result.error ?? res.status}`)
-  assert.equal(result.codexModel, CODEX_MODEL)
+  assert.equal(result.codexModel, endpoint === 'understand' ? PLAN_CODEX_MODEL : CODEX_MODEL)
   return result
 }
 try {
   const status = await fetch(`${base}/status`).then(res => res.json())
   assert.equal(status.codex.available, true, status.codex.reason)
   assert.equal(status.codexModel, CODEX_MODEL)
+  assert.equal(status.planCodexModel, PLAN_CODEX_MODEL)
   let recognized
   if (!renderOnly) {
     const image = `data:image/png;base64,${readFileSync(new URL('./fixtures/plan-synthetic.png', import.meta.url)).toString('base64')}`
-    console.log(`Recognizing synthetic floor plan with ${CODEX_MODEL}…`)
+    console.log(`Recognizing synthetic floor plan with ${PLAN_CODEX_MODEL}…`)
     recognized = await request('understand', { image })
     assert.ok(recognized.plan.rooms.length > 0)
     assert.ok(recognized.plan.overall.widthM > 0 && recognized.plan.overall.depthM > 0)
@@ -65,7 +66,7 @@ try {
   const rendered = await request('render', renderInput)
   assert.ok(rendered.image.startsWith('data:image/png;base64,iVBORw0KGgo'))
   writeFileSync(join(artifacts, 'render-output.png'), Buffer.from(rendered.image.split(',')[1], 'base64'))
-  const summary = { codexModel: CODEX_MODEL, cli: process.env.HOME3D_CODEX_BIN || 'codex', recognitionMs: recognized?.durationMs, renderMs: rendered.durationMs, rooms: recognized?.plan.rooms.length }
+  const summary = { codexModel: CODEX_MODEL, planCodexModel: recognized?.codexModel, cli: process.env.HOME3D_CODEX_BIN || 'codex', recognitionMs: recognized?.durationMs, renderMs: rendered.durationMs, rooms: recognized?.plan.rooms.length }
   writeFileSync(join(artifacts, 'summary.json'), JSON.stringify(summary, null, 2))
   console.log('Live AI OK:', JSON.stringify(summary), '\nArtifacts:', artifacts)
 } finally {

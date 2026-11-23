@@ -89,13 +89,13 @@ test('PostgreSQL and SDK: authenticated private queue, immutable files, owner is
 test('worker: single execution, result retrieval, queued/running cancellation, invalid payload and no automatic retry',async()=>{
  const s=await remoteAiService(),{a,user}=await account(s,'worker-ui@example.com'),worker=admin(s),ctrl=new AbortController()
  let executions=0,wait=false
- const running=runRemoteWorker(worker,{signal:ctrl.signal,intervalMs:20,log(){},available:async()=>true,execute:async(kind,body,signal)=>{
+ const running=runRemoteWorker(worker,{signal:ctrl.signal,intervalMs:20,log(){},available:async()=>({codex:true,wan:true}),execute:async(kind,body,signal)=>{
    executions++;if(wait){await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));throw new Error('cancelled')}
    return {ok:true,image:body.image,durationMs:1,model:'mock',aspect:body.aspect}
  }})
  try{
   await until(async()=>{try{return(await a.remoteAi.status({userId:user.id})).online}catch{return false}})
-  await assert.rejects(runRemoteWorker(worker,{available:async()=>true,signal:AbortSignal.timeout(3000)}),/已有执行端持有连接/)
+  await assert.rejects(runRemoteWorker(worker,{available:async()=>({codex:true,wan:true}),signal:AbortSignal.timeout(3000)}),/已有执行端持有连接/)
   const id=await enqueue(a,user)
   await until(async()=>(await a.remoteAi.get({userId:user.id,id})).status==='succeeded')
   assert.equal(JSON.parse(await a.remoteAi.result({userId:user.id,id})).image,image)
@@ -105,11 +105,32 @@ test('worker: single execution, result retrieval, queued/running cancellation, i
   await until(()=>executions===2);await a.remoteAi.cancel({userId:user.id,id:stop})
   await until(async()=>(await a.remoteAi.get({userId:user.id,id:stop})).status==='cancelled')
   assert.equal((await a.remoteAi.active({userId:user.id,kind:'render'})),null)
-  wait=false;const invalid=await enqueue(a,user,'render',{...input,provider:'wan'})
+  wait=false;const wan=await enqueue(a,user,'render',{...input,provider:'wan'})
+  await until(async()=>(await a.remoteAi.get({userId:user.id,id:wan})).status==='succeeded')
+  assert.equal(executions,3)
+  const invalid=await enqueue(a,user,'render',{...input,provider:'unknown'})
   await until(async()=>(await a.remoteAi.get({userId:user.id,id:invalid})).status==='failed')
-  assert.equal(executions,2,'invalid payload never reaches Codex')
+  assert.equal(executions,3,'invalid payload never reaches either provider')
   assert.throws(()=>validateInput('understand',{provider:'codex',image,details:[{image,rect:[0,0,-1,4]}]}))
-  await sleep(60);assert.equal(executions,2)
+  assert.throws(()=>validateInput('understand',{provider:'wan',image}))
+  assert.throws(()=>validateInput('render',{...input,provider:'wan',prompt:'x'.repeat(4801)}))
+  await sleep(60);assert.equal(executions,3)
+ }finally{ctrl.abort();await running;a.close();await s.close()}
+})
+
+test('Wan-only readiness supports rendering while rejecting unavailable Codex before execution',async()=>{
+ const s=await remoteAiService(),{a,user}=await account(s,'wan-only@example.com'),worker=admin(s),ctrl=new AbortController()
+ const called=[]
+ const running=runRemoteWorker(worker,{signal:ctrl.signal,intervalMs:20,log(){},available:async()=>({codex:false,wan:true}),
+  execute:async(_kind,body)=>{called.push(body.provider);return {ok:true,image:body.image,model:'wan2.7-image-pro'}}})
+ try{
+  await until(async()=>(await a.remoteAi.status({userId:user.id})).wanAvailable)
+  assert.equal((await a.remoteAi.status({userId:user.id})).available,false)
+  const wan=await enqueue(a,user,'render',{...input,provider:'wan'})
+  await until(async()=>(await a.remoteAi.get({userId:user.id,id:wan})).status==='succeeded')
+  const codex=await enqueue(a,user)
+  await until(async()=>(await a.remoteAi.get({userId:user.id,id:codex})).status==='failed')
+  assert.deepEqual(called,['wan'])
  }finally{ctrl.abort();await running;a.close();await s.close()}
 })
 
@@ -125,7 +146,7 @@ test('worker waits for Codex and reconnects after a lost claim without replaying
   }
   return result
  }
- const running=runRemoteWorker(worker,{signal:ctrl.signal,intervalMs:50,log:line=>logs.push(line),available:async()=>ready,
+ const running=runRemoteWorker(worker,{signal:ctrl.signal,intervalMs:50,log:line=>logs.push(line),available:async()=>({codex:ready,wan:false}),
   execute:async()=>{executions++;return {ok:true}}})
  try{
   await until(()=>logs.length)
@@ -146,22 +167,49 @@ test('worker waits for Codex and reconnects after a lost claim without replaying
 
 test('executor: existing Codex API works with restricted tool flags, no worker secret in child, and abort',async()=>{
  const root=mkdtempSync(join(tmpdir(),'home3d-remote-executor-')),mock=join(root,'codex-mock.mjs')
- const names=['HOME3D_CODEX_BIN','CODEX_HOME','HOME3D_AI_MOCK','HOME3D_REMOTE_WORKER','SUPABASE_SERVICE_ROLE_KEY'],old=Object.fromEntries(names.map(k=>[k,process.env[k]]))
+ const names=['HOME3D_CODEX_BIN','CODEX_HOME','HOME3D_AI_MOCK','HOME3D_REMOTE_WORKER','SUPABASE_SERVICE_ROLE_KEY','DASHSCOPE_API_KEY'],old=Object.fromEntries(names.map(k=>[k,process.env[k]]))
  writeFileSync(mock,readFileSync(new URL('./fixtures/ai-mock-codex.mjs',import.meta.url)))
  writeFileSync(join(root,'config.json'),'{}');writeFileSync(join(root,'events.jsonl'),'')
- Object.assign(process.env,{HOME3D_CODEX_BIN:mock,CODEX_HOME:join(root,'codex'),HOME3D_AI_MOCK:root,HOME3D_REMOTE_WORKER:'1',SUPABASE_SERVICE_ROLE_KEY:'never-pass-this-fixture-secret'})
+ Object.assign(process.env,{HOME3D_CODEX_BIN:mock,CODEX_HOME:join(root,'codex'),HOME3D_AI_MOCK:root,HOME3D_REMOTE_WORKER:'1',SUPABASE_SERVICE_ROLE_KEY:'never-pass-this-fixture-secret',DASHSCOPE_API_KEY:'never-pass-this-wan-fixture-secret'})
  let executor
  const events=()=>readFileSync(join(root,'events.jsonl'),'utf8').trim().split('\n').filter(Boolean).map(JSON.parse).filter(e=>e.type==='exec')
  try{
-  executor=await localAiExecutor();assert.equal(await executor.available(),true)
+  executor=await localAiExecutor();assert.deepEqual(await executor.available(),{codex:true,wan:false})
   const plan=await executor.execute('understand',{provider:'codex',image},new AbortController().signal)
   assert.equal(plan.ok,true)
   const render=await executor.execute('render',input,new AbortController().signal);assert.equal(render.ok,true)
   assert.ok(render.image.startsWith('data:image/png;base64,'))
-  for(const event of events()){assert.equal(event.hasWorkerSecret,false);assert.ok(event.args.includes('features.shell_tool=false'));assert.ok(event.args.includes('never'))}
+  for(const event of events()){assert.equal(event.hasWorkerSecret,false);assert.equal(event.hasWanSecret,false);assert.ok(event.args.includes('features.shell_tool=false'));assert.ok(event.args.includes('never'))}
   writeFileSync(join(root,'config.json'),JSON.stringify({execDelay:5000}))
   const ctrl=new AbortController(),pending=executor.execute('understand',{provider:'codex',image},ctrl.signal)
   const stopped=assert.rejects(pending,error=>error.name==='AbortError')
   await until(()=>events().length===3);ctrl.abort();await stopped
  }finally{await executor?.close();for(const key of names){if(old[key]===undefined)delete process.env[key];else process.env[key]=old[key]}}
+})
+
+test('executor routes Wan through the existing API using the server key and never runs Codex for Wan',async()=>{
+ const originalFetch=globalThis.fetch,key='offline-wan-server-key',png=Buffer.alloc(32)
+ Buffer.from([137,80,78,71,13,10,26,10]).copy(png);png.writeUInt32BE(1024,16);png.writeUInt32BE(1024,20)
+ const endpoint='https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation'
+ const imageUrl='https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/mock-remote.png'
+ let generations=0,downloads=0,executor
+ globalThis.fetch=async(url,options)=>{
+  if(url===endpoint){
+   generations++;assert.equal(options.headers.Authorization,'Bearer '+key)
+   const body=JSON.parse(options.body);assert.equal(body.model,'wan2.7-image-pro')
+   assert.equal(body.parameters.n,1)
+   return new Response(JSON.stringify({output:{choices:[{message:{content:[{image:imageUrl}]}}]}}))
+  }
+  if(url===imageUrl){downloads++;assert.equal(new Headers(options.headers).has('Authorization'),false);return new Response(png,{headers:{'Content-Type':'image/png'}})}
+  if(String(url).startsWith('http://127.0.0.1:'))return originalFetch(url,options)
+  throw new Error('Unexpected external request')
+ }
+ try{
+  executor=await localAiExecutor({wanApiKey:key})
+  assert.equal((await executor.available()).wan,true)
+  const result=await executor.execute('render',{...input,provider:'wan'},new AbortController().signal)
+  assert.equal(result.ok,true);assert.equal(result.model,'wan2.7-image-pro')
+  assert.equal(generations,1);assert.equal(downloads,1)
+  assert.ok(!JSON.stringify(result).includes(key))
+ }finally{await executor?.close();globalThis.fetch=originalFetch}
 })

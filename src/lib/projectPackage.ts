@@ -10,7 +10,7 @@ import { isWallColor, SHELL } from '../models/palette'
 import { loadWallTexture, readWallTextureImage, rememberWallTexture, validTextureWidth, WALL_TEXTURE_PREFIX, type WallTextureImage } from './wallTexture'
 import { architecturalFurnitureFits, canonicalArchitecturalHome } from '../gen/architecturalFurniture'
 import { resolveWallFurniture } from '../gen/wallMount'
-import { validateRoomFinishes, finishColors, type RoomFinish, type RoomFinishes } from '../state/roomFinishes'
+import { validateRoomFinishes, finishColors, isWallSurface, type RoomFinish, type RoomFinishes } from '../state/roomFinishes'
 import { currentDesigns, designScene, type DesignVariant } from '../state/designs'
 import { validLampLight } from '../models/lampLight'
 
@@ -65,6 +65,7 @@ function sceneFields(s: ProjectPackage['scene']): ProjectPackage['scene'] {
   return {
     home: s.home, seed: s.seed, furniture: s.furniture, extras: s.extras,
     wallHeight: s.wallHeight, cutawayWalls: s.cutawayWalls, floorSlab: s.floorSlab,
+    wallMaterial: s.wallMaterial ?? 'toon',
     wallColor: s.wallColor ?? SHELL.wall,
     floorColor: s.floorColor ?? SHELL.floor,
     roomFinishes: finishColors(s.roomFinishes ?? {}),
@@ -136,6 +137,7 @@ function parsePackage(p: ProjectPackage): ProjectPackage {
   const s = p.scene
   requireValue(s && text(s.seed) && finite(s.extras) && s.extras >= 0 && s.extras <= 100, 'scene settings')
   requireValue(positive(s.wallHeight) && positive(s.moveGrid) && ['isometric', 'perspective'].includes(s.projection), 'shell/camera settings')
+  requireValue(s.wallMaterial === undefined || isWallSurface(s.wallMaterial), 'wall material')
   requireValue(s.wallColor === undefined || isWallColor(s.wallColor), 'wall color')
   requireValue(s.floorColor === undefined || isWallColor(s.floorColor), 'floor color')
   requireValue(['cutawayWalls', 'floorSlab', 'windows', 'doorLeaves', 'showFurniture'].every(key => typeof s[key as keyof typeof s] === 'boolean'), 'display settings')

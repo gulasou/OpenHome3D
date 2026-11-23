@@ -39,7 +39,7 @@ export default function AddFurnitureSize({ def, onClose, onAdded }: {
 
   const commit = () => {
     if (!valid) {
-      setError('请输入 0.01–100 米之间的宽度、高度和深度 / Enter sizes between 0.01 and 100 m')
+      setError('请输入 0.01–100 米之间的宽度、高度和长度 / Enter sizes between 0.01 and 100 m')
       return
     }
     if (addFurniture(def.id, undefined, changed ? values as [number, number, number] : undefined)) onAdded()
@@ -53,7 +53,7 @@ export default function AddFurnitureSize({ def, onClose, onAdded }: {
   </>}>
     <FurniturePreview def={def} params={params} dimensions={previewSize} />
     {room && <p className="caption">当前房间「{room.name}」· 可用面积约 {roomArea.toFixed(1)} m²</p>}
-    {(['宽度 Width', '高度 Height', '深度 Depth'] as const).map((label, axis) => (
+    {(['宽度 Width', '高度 Height', '长度 Length'] as const).map((label, axis) => (
       <div className="form-row" key={label}>
         <span className="lbl">{label}（米 m）</span>
         <input

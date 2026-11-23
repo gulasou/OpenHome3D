@@ -1,5 +1,5 @@
 # Deploy the static build (dist/) to GitHub Pages on every push to main.
-# The app is fully client-side — no backend, no secrets, no env vars.
+# Optional cloud features use the project's public Supabase settings at build time.
 name: Deploy to GitHub Pages
 
 on:
@@ -27,6 +27,9 @@ jobs:
       - run: npm ci
       # project pages live under /<repo>/, so asset URLs need that base
       - run: npm run build:pages
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

@@ -78,7 +78,7 @@ export interface WallMount { host: WallHost; side: 1 | -1; offset: number; botto
 /** Bilingual display labels for parametric param keys (keys themselves stay English). */
 const PARAM_LABELS: Record<string, string> = {
   Width: '宽度 Width',
-  Depth: '深度 Depth',
+  Depth: '长度 Length',
   Height: '高度 Height',
   Seats: '座位数 Seats',
   Arms: '扶手 Arms',

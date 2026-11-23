@@ -22,10 +22,12 @@ await account.register({email,password});const user=await account.verify({email,
 const plan=JSON.parse(await readFile(new URL('./fixtures/plan-precision.json',import.meta.url),'utf8'))
 const worker=createClient(config.url,'sb_secret_worker-fixture',{auth:{persistSession:false},global:{fetch:service.fetch}})
 const stop=new AbortController();let holding=false,executions=0
-const running=runRemoteWorker(worker,{signal:stop.signal,intervalMs:100,log(){},available:async()=>true,execute:async(kind,body,signal)=>{
+const renderProviders=[]
+const running=runRemoteWorker(worker,{signal:stop.signal,intervalMs:100,log(){},available:async()=>({codex:true,wan:true}),execute:async(kind,body,signal)=>{
  executions++
+ if(kind==='render')renderProviders.push(body.provider)
  if(holding){await new Promise(resolve=>{signal.addEventListener('abort',resolve,{once:true});if(signal.aborted)resolve()});throw new Error('cancelled')}
- return kind==='render'?{ok:true,image:body.image,durationMs:1,model:'mock remote Codex',aspect:body.aspect}:{ok:true,plan,durationMs:1,engine:'codex'}
+ return kind==='render'?{ok:true,image:body.image,durationMs:1,model:body.provider==='wan'?'wan2.7-image-pro':'mock remote Codex',aspect:body.aspect}:{ok:true,plan,durationMs:1,engine:'codex'}
 }})
 globalThis.fetch=(input,init)=>String(input).startsWith(config.url)?service.fetch(input,init):nativeFetch(input,init)
 const browser=await launchBrowser();let desktop
@@ -66,7 +68,15 @@ try{
    await page.waitForFunction(()=>document.querySelector('dialog[open]')?.textContent.includes('当前账号'));await click('完成 Done')
    assert.equal(await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}).includes('private-refresh')),mode==='development')
    await page.click('.ai-btn');await page.waitForFunction(()=>!document.querySelector('.ai-panel .btn-primary')?.disabled)
-   await page.click('.ai-panel .btn-primary');await page.waitForSelector('.cmp-tag-render')
+   await page.click('.ai-panel .btn-primary');await page.waitForSelector('.ai-compare')
+   assert.equal(await page.$eval('[aria-label="渲染模型"] option[value="wan"]',n=>n.disabled),false)
+   const wanBefore=renderProviders.filter(p=>p==='wan').length
+   await page.select('[aria-label="渲染模型"]','wan')
+   await page.waitForFunction(()=>!document.querySelector('.ai-panel .btn-primary')?.disabled)
+   await page.click('.ai-panel .btn-primary')
+   for(let i=0;renderProviders.filter(p=>p==='wan').length===wanBefore;i++){assert.ok(i<100);await new Promise(r=>setTimeout(r,50))}
+   await page.waitForFunction(()=>!!document.querySelector('.ai-compare')&&!document.querySelector('.ai-panel .btn-primary')?.disabled)
+   await page.select('[aria-label="渲染模型"]','codex')
    await page.keyboard.press('Escape');await page.waitForSelector('.ai-panel',{hidden:true})
    await click('整宅');await page.waitForSelector('[aria-label="户型识别模型"]')
    const before=await page.evaluate(()=>window.__store.getState().exportProject())
@@ -88,5 +98,5 @@ try{
    console.log(`Remote AI UI ${mode}: login required, render, plan review/cancel, previous-task cancellation, no local AI and no desktop token leakage passed`)
   }finally{holding=false;await context.close();await server.close()}
  }
- assert.ok(executions>=4)
+ assert.ok(executions>=6);assert.ok(renderProviders.includes('codex'));assert.ok(renderProviders.includes('wan'))
 }finally{stop.abort();await running;await desktop?.close();account.close();await browser.close();globalThis.fetch=nativeFetch;await service.close()}

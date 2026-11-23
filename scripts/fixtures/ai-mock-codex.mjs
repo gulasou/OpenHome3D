@@ -33,7 +33,7 @@ if (command === 'login') {
 
 if (command !== 'exec') throw new Error(`unexpected command: ${args[0]}`)
 const cwd = args[args.indexOf('-C') + 1]
-record({ type: 'exec', cwd, args, hasWorkerSecret: !!process.env.SUPABASE_SERVICE_ROLE_KEY })
+record({ type: 'exec', cwd, args, hasWorkerSecret: !!process.env.SUPABASE_SERVICE_ROLE_KEY, hasWanSecret: !!process.env.DASHSCOPE_API_KEY })
 if (args.includes('--ephemeral')) {
   await delay(config.execDelay ?? 0)
   const plan = { overall: { widthM: 5, depthM: 4 }, rooms: [{ name: 'Living', type: 'living', x: 0, y: 0, w: 5, d: 4 }], doors: [], windows: [] }

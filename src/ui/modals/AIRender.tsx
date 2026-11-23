@@ -343,7 +343,7 @@ export default function AIRender() {
         </div>
 
         <div className="ai-right">
-          {provider === 'wan' && status && !status.wan?.available && <div className="ai-warn">请在 .env.local 中配置北京地域的 DASHSCOPE_API_KEY，重启服务后使用百炼渲染。</div>}
+          {provider === 'wan' && status && !status.wan?.available && <div className="ai-warn">{REMOTE_AI_ENABLED ? status.wan?.reason : '请在 .env.local 中配置北京地域的 DASHSCOPE_API_KEY，重启服务后使用百炼渲染。'}</div>}
           {provider === 'codex' && status && !status.codex?.available && (
             <div className="ai-warn">
               {REMOTE_AI_ENABLED ? status.codex?.reason : status.codex?.reason?.includes('not found')
@@ -384,10 +384,10 @@ export default function AIRender() {
             <select className="input" aria-label="渲染模型" value={provider} disabled={rendering || !LOCAL_AI_ENABLED}
               onChange={e => updateForm({ provider: e.target.value as 'codex' | 'wan' })}>
               <option value="codex">Codex · image_gen</option>
-              <option value="wan" disabled={REMOTE_AI_ENABLED}>阿里百炼 · wan2.7-image-pro</option>
+              {(REMOTE_AI_ENABLED || import.meta.env.MODE !== 'desktop') && <option value="wan">阿里百炼 · wan2.7-image-pro</option>}
             </select>
             <span className="caption">
-              {REMOTE_AI_ENABLED ? '由远程执行端提供 Codex 渲染，无需本机配置。' : provider === 'wan' ? '使用北京地域百炼 API；图片编辑最高 2K。' : '本机 codex CLI 出图（ChatGPT 登录态，无需 API key）'}
+              {REMOTE_AI_ENABLED ? `由远程执行端提供${provider === 'wan' ? '阿里百炼' : 'Codex'}渲染，登录后可使用。` : provider === 'wan' ? '使用北京地域百炼 API；图片编辑最高 2K。' : '本机 codex CLI 出图（ChatGPT 登录态，无需 API key）'}
             </span>
           </div>
 

@@ -47,12 +47,40 @@ export function WallTextureProvider({ children, floor = false, ceiling = false }
   </MapContext.Provider>
 }
 
+let brickRelief: THREE.DataTexture | undefined
+function brickBumpMap() {
+  if (brickRelief) return brickRelief
+  const width = 128, height = 64, pixels = new Uint8Array(width * height * 4)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const column = (x + (y < 32 ? 0 : 32)) % 64, row = y % 32
+    const edge = Math.min(column, 63 - column, row, 31 - row)
+    const offset = (y * width + x) * 4
+    pixels.fill(Math.min(255, edge * 85), offset, offset + 3)
+    pixels[offset + 3] = 255
+  }
+  brickRelief = new THREE.DataTexture(pixels, width, height)
+  brickRelief.wrapS = brickRelief.wrapT = THREE.RepeatWrapping
+  brickRelief.repeat.set(2, 6)
+  brickRelief.generateMipmaps = true
+  brickRelief.minFilter = THREE.LinearMipmapLinearFilter
+  brickRelief.magFilter = THREE.LinearFilter
+  brickRelief.needsUpdate = true
+  return brickRelief
+}
+
 export function WallMaterial({ color, floor = false, ceiling = false, side = THREE.FrontSide, roomId, attach }: { color: string; floor?: boolean; ceiling?: boolean; side?: THREE.Side; roomId?: string; attach?: string }) {
   const field = ceiling ? 'ceilingTexture' : floor ? 'floorTexture' : 'wallTexture', colorField = floor ? 'floorColor' : 'wallColor'
   const finish = useStore(s => roomId ? s.roomFinishes[roomId] : undefined)
   const global = useStore(s => s[field])
+  const wallMaterial = useStore(s => floor || ceiling ? 'toon' : s.wallMaterial)
   const ref = finish?.[field] === undefined ? global : finish[field]
   const loaded = useContext(ceiling ? CeilingMap : floor ? FloorMap : WallMap)
   const texture = ref ? loaded[textureToken(ref)]?.texture ?? null : null
-  return <meshToonMaterial attach={attach} key={texture?.uuid ?? 'solid'} color={texture ? 'white' : ceiling ? color : finish?.[colorField] ?? color} map={texture} side={side} gradientMap={toonGradientMap()} />
+  const preset = floor || ceiling ? 'toon' : finish?.wallMaterial ?? wallMaterial
+  const props = { attach, side, color: texture ? 'white' : ceiling ? color : finish?.[colorField] ?? color, map: texture }
+  const key = texture?.uuid ?? 'solid'
+  if (preset === 'tile') return <meshPhongMaterial key={key} {...props} shininess={48} specular="#dddddd" />
+  if (preset === 'paint') return <meshLambertMaterial key={key} {...props} />
+  if (preset === 'brick') return <meshStandardMaterial key={key} {...props} roughness={1} bumpMap={texture ?? brickBumpMap()} bumpScale={0.008} />
+  return <meshToonMaterial key={key} {...props} gradientMap={toonGradientMap()} />
 }

@@ -2,6 +2,9 @@ import { createClient, type SupportedStorage, type User } from '@supabase/supaba
 import { validateCloudConfig, type CloudConfig } from './accountConfig'
 import { createCloudProjects } from './cloudProjects'
 import { createRemoteAi } from './remoteAi'
+import { createCloudModels } from './cloudModels'
+import { createCloudTextures } from './cloudTextures'
+import { createOperations } from './operations'
 export { validateCloudConfig } from './accountConfig'
 
 export interface AccountProfile { id: string; email: string; nickname: string }
@@ -62,6 +65,9 @@ export function createCloudAccount(config: CloudConfig, storage: AccountStorage,
   return {
     projects: createCloudProjects(client),
     remoteAi: createRemoteAi(client),
+    models: createCloudModels(client),
+    textures: createCloudTextures(client),
+    ops: createOperations(client),
     async init() { await client.auth.initialize() },
     async status() {
       const session = await client.auth.getSession()

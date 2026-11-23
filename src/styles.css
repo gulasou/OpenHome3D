@@ -27,7 +27,7 @@ body,
 }
 
 :root {
-  --sidebar-w: 248px;
+  --sidebar-w: clamp(264px, 21vw, 304px);
   --paper: #fbf3e4;
   --panel: #fff9ee;
   --ink: #1a1a1a;
@@ -102,7 +102,9 @@ body.sidebar-collapsed .app-canvas {
 .sb-header {
   display: flex;
   align-items: center;
-  padding: 12px;
+  padding: 14px 16px;
+  gap: 10px;
+  background: var(--panel);
   border-bottom: 2px solid var(--ink);
 }
 
@@ -112,22 +114,31 @@ body.sidebar-collapsed .app-canvas {
   text-align: center;
 }
 
+.sb-support {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 10px 16px 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--label);
+}
+
 .sb-logo {
-  width: 26px;
-  height: 26px;
+  width: 34px;
+  height: 34px;
   flex: none;
-  margin-right: 8px;
   display: block;
 }
 
 .sb-title {
-  font-size: 13px;
+  font-size: 17px;
   font-weight: 800;
   letter-spacing: 0.02em;
 }
 
 .sb-axo {
-  margin-left: 4px;
+  margin-left: auto;
   display: inline-block;
   padding: 0 4px;
   font-size: 9px;
@@ -194,6 +205,41 @@ body.sidebar-collapsed .app-canvas {
 .sec-body > .sec {
   border-bottom: none;
   padding: 8px 0 0;
+}
+
+.sidebar-inner > .sec {
+  padding: 12px 16px;
+  background: var(--panel);
+}
+
+.sidebar-inner > .sec > .sec-head {
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 13px;
+  letter-spacing: .025em;
+  text-transform: none;
+}
+
+.sidebar-inner > .sec:not(.closed) > .sec-body {
+  margin-top: 10px;
+}
+
+.sidebar .row-label, .sidebar .num-input input {
+  font-size: 12px;
+}
+
+.sidebar .num-input input {
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar :is(.hint, .caption, .lbl) {
+  font-size: 11px;
+  color: var(--label);
+}
+
+.sidebar button:focus-visible, .topbar button:focus-visible {
+  outline: 2px dashed var(--ink);
+  outline-offset: 2px;
 }
 
 /* --------------------------------- labels ---------------------------------- */
@@ -542,6 +588,11 @@ textarea.input:focus,
   background: var(--panel); color: var(--text); font: inherit; font-weight: 700; cursor: pointer;
 }
 .account-tabs button.active { background: var(--blue); box-shadow: inset 0 0 0 2px var(--ink); }
+.account-dialog { font-size: 14px; }
+.account-dialog .plan-dialog-header h2 { font-size: 20px; }
+.account-dialog .lbl, .account-dialog .caption { font-size: 12px; }
+.account-dialog .input { font-size: 14px; }
+.account-dialog .btn { font-size: 13px; }
 
 /* compact text button in the camera bar (TopBar): quiet inside the bar —
    borderless/shadowless at rest, framed on hover like the bar's icon buttons */
@@ -746,7 +797,7 @@ textarea.input:focus,
   background: var(--panel);
   border: 2px solid var(--ink);
   border-radius: 0;
-  padding: 3px 4px;
+  padding: 4px 6px;
   box-shadow: var(--shadow);
 }
 
@@ -776,9 +827,9 @@ textarea.input:focus,
 }
 
 .cam-sep {
-  width: 2px;
-  height: 16px;
-  background: var(--ink);
+  width: 1px;
+  height: 18px;
+  background: var(--label);
   margin: 0 3px;
   flex: none;
 }
@@ -1056,6 +1107,76 @@ textarea.input:focus,
 
 /* ------------------------------ model browser ------------------------------ */
 
+.model-browser {
+  width: min(1100px, 94vw);
+  height: min(800px, 86vh);
+  display: grid;
+  grid-template-columns: 186px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.model-browser > .modal-head {
+  grid-column: 1 / -1;
+  padding: 14px 18px;
+  flex-wrap: wrap;
+}
+
+.model-browser .modal-title {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.model-browser .modal-title small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--label);
+}
+
+.model-browser > .filters {
+  overflow-y: auto;
+  background: var(--paper);
+  border: 0;
+  border-right: 2px solid var(--ink);
+  padding: 16px 12px;
+  gap: 16px;
+}
+
+.model-browser .filter-row, .model-browser .chips {
+  display: grid;
+  gap: 2px;
+}
+
+.model-browser .filter-label {
+  width: auto;
+  margin: 0 6px 4px;
+  font-size: 11px;
+}
+
+.model-browser .chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 7px;
+  border-color: transparent;
+  border-radius: 0;
+  background: transparent;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.model-browser .chip:hover { background: white; }
+.model-browser .chip.active { background: var(--blue); border-color: var(--ink); }
+.model-browser .chip-n { font-variant-numeric: tabular-nums; opacity: .75; }
+
+.mb-results { display: flex; flex-direction: column; min-height: 0; }
+.mb-count { margin: 14px 18px 0; color: var(--label); font-weight: 700; }
+.mb-empty { grid-column: 1 / -1; margin: 0; padding: 32px 0; text-align: center; }
+.model-browser .card-name { color: var(--ink); font-size: 12px; font-weight: 600; }
+.model-browser :is(.card, button):focus-visible { outline: 2px dashed var(--ink); outline-offset: 2px; }
+
 .filters {
   padding: 10px 14px;
   border-bottom: 2px solid var(--ink);
@@ -1079,10 +1200,10 @@ textarea.input:focus,
 .mb-grid {
   flex: 1;
   overflow-y: auto;
-  padding: 12px 14px;
+  padding: 10px 18px 18px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(135px, 100%), 1fr));
+  gap: 12px;
   align-content: start;
 }
 
@@ -1928,3 +2049,8 @@ textarea.input:focus,
 .cloud-project-card { border: 2px solid var(--ink); padding: 12px; display: grid; gap: 8px; overflow-wrap: anywhere; }
 .cloud-project-card .btn-row { flex-wrap: wrap; }
 .cloud-project-action { display: grid; gap: 12px; }
+.cloud-model-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin: 16px 0; }
+.cloud-model-card { display: grid; align-content: start; gap: 8px; padding: 12px; border: 2px solid var(--ink); overflow-wrap: anywhere; }
+.cloud-model-card img { width: 100%; height: 160px; object-fit: contain; }
+.cloud-model-thumbnail { height: 160px; }
+.cloud-local-models > summary, .cloud-shared-models > summary { cursor: pointer; font-weight: 700; padding: 12px 0; }

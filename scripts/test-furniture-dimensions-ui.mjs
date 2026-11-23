@@ -28,18 +28,21 @@ try {
     const height=await page.$('[aria-label="实际高度（米）"]')
     await height.click({clickCount:3});await page.keyboard.press('Backspace');await height.type('1.5');await page.keyboard.press('Enter')
     await page.waitForFunction(()=>window.__store.getState().furniture[0].dimensions?.[1]===1.5)
+    const length=await page.waitForSelector('[aria-label="实际长度（米）"]')
+    await length.click({clickCount:3});await page.keyboard.press('Backspace');await length.type('0.6');await page.keyboard.press('Enter')
+    await page.waitForFunction(()=>window.__store.getState().furniture[0].dimensions?.[2]===0.6)
     await page.waitForFunction(async()=>{
       const T=await import('/node_modules/three/build/three.module.js'),g=window.__three.get().scene.getObjectByName('furniture:sized').children[0].clone(true)
       g.updateMatrixWorld(true);const size=new T.Box3().setFromObject(g).getSize(new T.Vector3())
-      return Math.abs(size.x-1.2)<1e-5&&Math.abs(size.y-1.5)<1e-5
+      return Math.abs(size.x-1.2)<1e-5&&Math.abs(size.y-1.5)<1e-5&&Math.abs(size.z-0.6)<1e-5
     })
     if(modelId.startsWith('upload'))assert.equal(await page.evaluate(()=>window.__store.getState().mountFurniture('sized',{host:{kind:'room',side:'n'},side:1,offset:4,bottom:1})),true)
     const packed=await page.evaluate(async()=>(await import('/src/lib/projectPackage.ts')).exportCompleteProject())
     await page.evaluate(async packed=>(await import('/src/lib/projectPackage.ts')).importCompleteProject(packed),packed)
-    assert.deepEqual(await page.evaluate(()=>window.__store.getState().furniture[0].dimensions.slice(0,2)),[1.2,1.5])
+    assert.deepEqual(await page.evaluate(()=>window.__store.getState().furniture[0].dimensions),[1.2,1.5,0.6])
     await page.reload({waitUntil:'networkidle0'})
-    assert.deepEqual(await page.evaluate(()=>window.__store.getState().furniture[0].dimensions.slice(0,2)),[1.2,1.5])
+    assert.deepEqual(await page.evaluate(()=>window.__store.getState().furniture[0].dimensions),[1.2,1.5,0.6])
   }
   assert.deepEqual(errors,[])
-  console.log('Furniture dimensions: independent UI width/height, rendered bounds, uploaded wall mount, package roundtrip and reload passed')
+  console.log('Furniture dimensions: independent UI width/height/length, rendered bounds, uploaded wall mount, package roundtrip and reload passed')
 } finally {await browser.close()}

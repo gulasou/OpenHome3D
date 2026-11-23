@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { request } from 'node:http'
 import { startDesktopServer } from '../desktop/server.mjs'
 
-test('desktop server: private API, safe files, configuration reload, persistent origin', async () => {
+test('desktop server: private API, safe files, no personal API keys, persistent origin', async () => {
   const temp = mkdtempSync(join(tmpdir(), 'home3d-desktop-'))
   const root = join(temp, 'dist')
   const dataDir = join(temp, 'data')
@@ -50,8 +50,10 @@ test('desktop server: private API, safe files, configuration reload, persistent 
     assert.equal((await raw('/api/ai/render', { ...cookie, 'Content-Type': 'text/plain' }, 'POST')).status, 415)
     assert.equal(requests, 0, 'rejected requests must not reach AI')
     assert.equal(JSON.parse((await raw('/api/ai/status', cookie)).body).configured, false)
-    writeFileSync(local.configFile, 'DASHSCOPE_API_KEY="test-only"\nDEEPSEEK_MODEL=test-model\n')
-    assert.deepEqual(JSON.parse((await raw('/api/ai/status', cookie)).body), { ok: true, configured: true, model: 'test-model' })
+    const legacyFile = join(dataDir, 'ai.env')
+    assert.equal(existsSync(legacyFile), false)
+    writeFileSync(legacyFile, 'DASHSCOPE_API_KEY=test-only\nDEEPSEEK_MODEL=test-model\n')
+    assert.deepEqual(JSON.parse((await raw('/api/ai/status', cookie)).body), { ok: true, configured: false })
     await assert.rejects(startDesktopServer({ root, dataDir, apiFactory }), { code: 'EADDRINUSE' })
     assert.equal(JSON.parse(readFileSync(join(dataDir, 'port.json'), 'utf8')).port, port)
     const oldCookie = local.cookie

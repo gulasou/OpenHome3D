@@ -130,14 +130,16 @@ export function Checkbox({
   label,
   checked,
   onChange,
+  disabled = false,
 }: {
   label: ReactNode
   checked: boolean
   onChange: (v: boolean) => void
+  disabled?: boolean
 }) {
   return (
     <label className="cbx">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="cbx-box" />
       <span>{label}</span>
     </label>
@@ -167,6 +169,7 @@ export function Section({
       <button
         type="button"
         className={`sec-head${collapsible ? '' : ' static'}`}
+          aria-expanded={collapsible ? open : undefined}
         onClick={collapsible ? () => toggleSection(title) : undefined}
       >
         <span className="sec-chevron">⌄</span>
@@ -217,7 +220,7 @@ export function Chip({
   onClick: () => void
 }) {
   return (
-    <button type="button" className={`chip${active ? ' active' : ''}`} onClick={onClick}>
+    <button type="button" className={`chip${active ? ' active' : ''}`} aria-pressed={active} onClick={onClick}>
       {label}
       {count !== undefined && <span className="chip-n">{count}</span>}
     </button>

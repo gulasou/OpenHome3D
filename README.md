@@ -19,6 +19,8 @@ The [online demo](https://yuyou-dev.github.io/OpenHome3D/) runs entirely in the 
 
 Windows 桌面安装版：`npm run dist:win` 生成 `release/` 下的安装程序，双击安装后无需运行 npm。AI 配置和浏览器工程迁移见 [Windows 使用说明](docs/windows-desktop.md)。网页版和桌面版可配置共用的 [在线邮箱账号](docs/email-account.md)；未配置时桌面版保留 [仅本机账号](docs/local-email-account.md)。
 
+运营人员使用独立网页 `ops.html` 审核共享模型、分配岗位、查看审计与统计、发布版本及处理反馈。首次启用见[运营后台配置与使用说明](docs/operations.md)。
+
 ## ✨ AI milestone: floor plan in, finished room out
 
 The latest milestone adds a real AI layer to OpenHome3D, not just another editor control. Your own local [Codex CLI](https://github.com/openai/codex) gives the app two optional superpowers:
@@ -54,7 +56,11 @@ The image on the right is an example repaint from the scene on the left. Generat
 
 **云端工程 / Cloud projects**：登录后可手动保存完整工程、跨设备打开、重命名和删除，保留上传模型、贴图与全部装修方案。需先在 Supabase SQL Editor 执行 [初始化 SQL](docs/cloud-projects.sql)，详见 [使用说明](docs/cloud-projects.md)。文件私有且按账号隔离，单个工程上限 50 MB；本地保存继续可用，AI 密钥和渲染历史不上传。
 
-**远程 AI 客户端 / Remote AI**：`npm run dist:win:client` 构建安装后登录即可提交任务的专用客户端。管理员运行 `npm run ai:worker`，通过 Supabase 私有队列接收 Codex 识图和渲染任务，不需开放本机端口；普通安装版继续使用本机 AI。初始化、执行端登录、用量限制和验证见 [远程 AI 说明](docs/remote-ai.md)。
+**共享云端模型库 / Cloud models** 支持所有登录用户浏览和下载，已验证邮箱的用户可发布本机模型并删除自己的发布记录。入口在“添加家具 → 云端模型库”，下载后沿用本机摆放和完整工程保存。使用前执行 [模型库初始化 SQL](docs/cloud-models.sql)，操作和测试见 [模型库说明](docs/cloud-models.md)。
+
+**云端贴图库**　在“显示 Display”选择整套或房间，在墙面、地板或天花板下选择本机图片，再打开“云端贴图库”上传当前贴图。审核通过后，其他已登录用户可从“共享贴图”应用到自己的工程。应用时带入保存的平铺宽度，图片随完整 `.home3d` 工程保存。已配置运营后台的项目还需在 Supabase SQL Editor 执行一次[贴图库初始化 SQL](docs/cloud-textures.sql)。
+
+**远程 AI 客户端 / Remote AI**：`npm run dist:win:client` 构建安装后登录即可提交任务的专用客户端。管理员运行 `npm run ai:worker`，通过 Supabase 私有队列接收 Codex 识图，以及 Codex 和阿里百炼渲染任务，不需开放本机端口。初始化、执行端登录、用量限制和验证见 [远程 AI 说明](docs/remote-ai.md)。
 
 ### Try it now — no installation
 
@@ -137,7 +143,7 @@ codex login
 npm run doctor
 ```
 
-`npm run doctor` checks Node compatibility, the Codex CLI version, and `codex login status`; it never reads credential files. GPT-6 Astra requires CLI **0.153.1 or newer** ([official changelog](https://learn.chatgpt.com/docs/changelog)); upgrade older versions with `npm i -g @openai/codex@latest`. Status and request preflight reject incompatible versions before starting a task. If Codex is unavailable, the browser designer still works.
+`npm run doctor` checks Node compatibility, the Codex CLI version, and `codex login status`. The version check requires CLI **0.153.1 or newer**. For GPT-6.2 Astra floor-plan recognition, use a recent CLI that lists the model. Version 0.169.1 was verified to list it. Upgrade with `npm i -g @openai/codex@latest`. [Codex changelog](https://learn.chatgpt.com/docs/changelog)
 
 On Windows, npm's `codex.cmd` / `codex.ps1` launchers are resolved to the installed Codex JavaScript entry point and run with Node. `HOME3D_CODEX_BIN` also accepts a native `codex.exe` or that JavaScript entry point. Restart the dev server after changing this environment variable.
 
@@ -203,7 +209,7 @@ The active scene is stored in localStorage; uploads, reference photos, AI histor
 
 ## Local AI behavior
 
-The path is browser → Vite `/api/ai/*` → `codex exec`. The app does not read credentials or require an API key; `HOME3D_CODEX_BIN` can select the codex executable. Both floor-plan recognition and render orchestration explicitly select **GPT-6 Astra** (`--model gpt-6-astra`). Recognition uses `medium` reasoning effort; render orchestration uses `high`. Both are configured in `scripts/ai-config.mjs` instead of inheriting the user's global default. See the [official model page](https://developers.openai.com/api/docs/models/gpt-6-astra). Rendering still calls codex's `image_gen` tool: GPT-6 Astra is the orchestration model, not a claim about the image tool's own model version.
+The path is browser → Vite `/api/ai/*` → `codex exec`. The CLI manages its own credentials. `HOME3D_CODEX_BIN` can select the executable. Floor-plan recognition uses GPT-6.2 Astra (`gpt-6.2-astra`) with `medium` reasoning. Render orchestration uses GPT-6 Astra (`gpt-6-astra`) with `high` reasoning and calls `image_gen` to generate the image. Both paths select their models in `scripts/ai-config.mjs`. [GPT-6.2 Astra model reference](https://developers.openai.com/api/docs/models/gpt-6.2-astra)
 
 Recognition returns structured geometry in the original image coordinate system, then converts it once to meters. A top-layer progress dialog allows Cancel/Escape; successful recognition automatically opens the source/trace comparison. Import applies the reviewed structure and source image together, with undo support. Closing a review leaves the current scene intact. Complex plans can take several minutes; the recognition limit is 600 seconds. Rendering calls `image_gen` once. They share one execution slot. Login and busy status refresh automatically. Closing the render panel keeps the task running in the same page, with status in the top bar; reopen it to view the result or cancel. Reloading or closing the page ends the running request.
 
@@ -394,9 +400,9 @@ codex login
 npm run doctor
 ```
 
-两个 AI 流程统一使用 **GPT-6 Astra**（`gpt-6-astra`），识别为 `medium`、效果图编排为 `high`，配置集中在 `scripts/ai-config.mjs`。GPT-6 Astra 负责识别与编排，效果图仍由其调用 `image_gen` 工具生成；不把编排模型与图像工具的模型版本混称。
+户型识别使用 **GPT-6.2 Astra**（`gpt-6.2-astra`），推理强度为 `medium`。效果图编排使用 GPT-6 Astra（`gpt-6-astra`）和 `high` 推理强度，由 `image_gen` 生成图像。配置集中在 `scripts/ai-config.mjs`。
 
-最低需要 Codex CLI **0.153.1**。旧版使用 `npm i -g @openai/codex@latest` 升级，再运行 `codex --version` 和 `npm run doctor`；版本不兼容时状态检查和任务预检会提示升级。新版分页 rollout 的图片结果格式已兼容，且只读取/清理本次任务产物。Codex 暂不可用时只影响 AI 功能，不影响普通 3D 编辑。
+Codex CLI 的基础版本检查要求 **0.153.1**。户型识别需要 CLI 模型列表中有 GPT-6.2 Astra，本机已用 0.169.1 验证。可用 `npm i -g @openai/codex@latest` 更新，再运行 `codex --version` 和 `npm run doctor`。新版分页 rollout 的图片结果格式已兼容，且只读取和清理本次任务产物。
 
 Windows 下会将 npm 安装的 `codex.cmd` / `codex.ps1` 解析为 Codex 的 JavaScript 入口并用 Node 启动，避免 `spawn EINVAL`。`HOME3D_CODEX_BIN` 也支持原生 `codex.exe` 或该 JavaScript 入口的路径；修改环境变量后需重启开发服务器。
 

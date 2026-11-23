@@ -17,7 +17,7 @@ export interface AiStatus {
     reason?: string
   }
   deepseek?: { available: boolean; model: string }
-  wan?: { available: boolean; model: string }
+  wan?: { available: boolean; model: string; reason?: string }
   /** single-flight slot occupied (an AI task is running server-side) */
   busy?: boolean
   /** epoch ms when the running task started */
@@ -88,8 +88,8 @@ export async function aiRender(opts: {
 }): Promise<AiRenderResult | AiRenderError> {
   try {
     if (REMOTE_AI_ENABLED) {
-      if (opts.provider === 'wan' || opts.recoveryId) throw new Error('远程首版仅提供 Codex 渲染')
-      return await runRemoteAi('render', { prompt: opts.prompt, image: opts.image, images: opts.images ?? [], aspect: opts.aspect, provider: 'codex' }, opts.signal) as AiRenderResult | AiRenderError
+      if (opts.recoveryId) throw new Error('请从远程任务获取渲染结果')
+      return await runRemoteAi('render', { prompt: opts.prompt, image: opts.image, images: opts.images ?? [], aspect: opts.aspect, provider: opts.provider ?? 'codex' }, opts.signal) as AiRenderResult | AiRenderError
     }
     const r = await fetch(opts.recoveryId ? '/api/ai/render/recover' : '/api/ai/render', {
       method: 'POST',

@@ -7,6 +7,8 @@ import DesignVariants from './DesignVariants'
 import HomeTab from './HomeTab'
 import ProjectFiles from './ProjectFiles'
 import AccountMenu from './AccountMenu'
+import OperationsLinks from './OperationsLinks'
+import { CLOUD_ACCOUNT } from '../lib/auth'
 import { GhostButton, NumberInput, PrimaryButton, Section, SegmentedTabs, Slider } from './components'
 
 const PLAN_TABS: { value: PlanTab; label: string }[] = [
@@ -176,14 +178,14 @@ export default function Sidebar() {
 
         <ProjectFiles />
 
-        <a
+        {CLOUD_ACCOUNT ? <OperationsLinks/> : <a
           className="link-btn sb-feedback"
           href="https://github.com/yuyou-dev/OpenHome3D/issues/new/choose"
           target="_blank"
           rel="noopener noreferrer"
         >
           反馈 Feedback ↗
-        </a>
+        </a>}
       </div>
     </aside>
   )

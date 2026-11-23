@@ -1,6 +1,7 @@
-// Shared by recognition and render orchestration; image_gen selects its own image model.
+// The render orchestration model calls image_gen, which selects its own image model.
 export const CODEX_MODEL = 'gpt-6-astra'
 export const CODEX_REASONING_EFFORT = 'high'
+export const PLAN_CODEX_MODEL = 'gpt-6.2-astra'
 // Dense pixel tracing is bounded by the interactive recognition timeout; verify geometry, not effort labels.
 export const PLAN_REASONING_EFFORT = 'medium'
 export const MODEL_LABEL = 'GPT-6 Astra · image_gen'

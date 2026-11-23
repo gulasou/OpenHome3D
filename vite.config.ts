@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => {
   if (accountConfig.url || accountConfig.key) validateCloudConfig(accountConfig)
   if (env.VITE_REMOTE_AI === 'true' && !accountConfig.url) throw new Error('远程 AI 客户端必须配置 Supabase 在线账号')
   return {
+    build: { rollupOptions: { input: mode === 'desktop' ? 'index.html' : ['index.html','ops.html'] } },
     plugins: [react(), ...(mode === 'desktop' ? [{ name: 'desktop-account-config', generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'account-config.json', source: JSON.stringify(accountConfig) })
     } } satisfies Plugin] : []), aiApi({ deepseekApiKey: env.DEEPSEEK_API_KEY, deepseekModel: env.DEEPSEEK_MODEL, wanApiKey: env.DASHSCOPE_API_KEY })],

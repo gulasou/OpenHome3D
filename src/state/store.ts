@@ -37,7 +37,7 @@ import { architecturalFurnitureFits, canonicalArchitecturalHome, findArchitectur
 import { canWallMount, furnitureSize, furnitureOverlaps, mountPose, mountSurfaces, mountAt, resolveWallFurniture, roomPolygon } from '../gen/wallMount'
 import { architecturalFloorPieces, footprintPolygon, polygonArea, polygonContainsPolygon } from '../gen/architectureGeometry'
 import { useWallMountDraft } from './wallMountDraft'
-import { validateRoomFinishes, finishColors, type RoomFinishes, type RoomFinish } from './roomFinishes'
+import { validateRoomFinishes, finishColors, isWallSurface, type WallSurface, type RoomFinishes, type RoomFinish } from './roomFinishes'
 import { WALL_T } from '../gen/walls'
 import { supportsLampLight, validLampLight } from '../models/lampLight'
 import { currentDesigns, designScene, type DesignVariant } from './designs'
@@ -50,6 +50,7 @@ export type FurnitureAlignment = 'left' | 'centerX' | 'right' | 'top' | 'centerZ
 
 /** Global shell settings updatable via setStructure (partition height is per-room now). */
 export interface StructureSettings {
+  wallMaterial: WallSurface
   wallHeight: number
   wallColor: string
   floorColor: string
@@ -365,6 +366,7 @@ const init = initialLayoutState()
 
 /** Persisted slice (partialize result). */
 type Persisted = {
+  wallMaterial: WallSurface
   designs?: DesignVariant[]
   activeDesignId?: string | null
   roomFinishes?: RoomFinishes
@@ -391,7 +393,7 @@ type Persisted = {
 
 const EDIT_KEYS = [
   'designs', 'activeDesignId',
-  'roomFinishes',
+  'roomFinishes', 'wallMaterial',
   'home', 'seed', 'furniture', 'extras', 'wallHeight', 'wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'ceilingTexture', 'cutawayWalls',
   'floorSlab', 'windows', 'doorLeaves', 'showFurniture', 'planImageUrl', 'planImageKey',
 ] as const
@@ -534,6 +536,7 @@ export const useStore = create<HGState>()(
         resetRoomFinish: (roomId, surface) => {
           const s = get(), finish = { ...s.roomFinishes[roomId] }
           if (surface !== 'ceiling') delete finish[`${surface}Color`]; delete finish[`${surface}Texture`]
+          if (surface === 'wall') delete finish.wallMaterial
           const roomFinishes = { ...s.roomFinishes }
           if (Object.keys(finish).length) roomFinishes[roomId] = finish
           else delete roomFinishes[roomId]
@@ -542,6 +545,7 @@ export const useStore = create<HGState>()(
         seed: init.seed,
         activeRoomId: init.home.rooms[0].id,
         wallHeight: init.wallHeight,
+        wallMaterial: 'toon',
         wallColor: SHELL.wall,
         floorColor: SHELL.floor,
         ceilingTexture: null,
@@ -920,6 +924,7 @@ export const useStore = create<HGState>()(
             structureNotice: '已加强修补当前楼层地板，可撤销 Floor repaired — Undo available' })
         },
         setStructure: (partial) => {
+          if (partial.wallMaterial !== undefined && !isWallSurface(partial.wallMaterial)) return
           if (partial.wallColor !== undefined && !isWallColor(partial.wallColor)) return
           if (partial.floorColor !== undefined && !isWallColor(partial.floorColor)) return
           if (partial.wallHeight !== undefined && get().home.architecture) {
@@ -940,6 +945,7 @@ export const useStore = create<HGState>()(
               version: PROJECT_FILE_VERSION,
               seed: s.seed,
               extras: s.extras,
+              wallMaterial: s.wallMaterial,
               wallColor: s.wallColor,
               roomFinishes: finishColors(s.roomFinishes),
               floorColor: s.floorColor,
@@ -963,6 +969,7 @@ export const useStore = create<HGState>()(
           }
           if (p?.version !== PROJECT_FILE_VERSION)
             return '项目文件版本不支持 Unsupported project file version'
+          if (p.wallMaterial !== undefined && !isWallSurface(p.wallMaterial)) return '墙面材质无效 Invalid wall material'
           if (p.wallColor !== undefined && !isWallColor(p.wallColor))
             return '墙体颜色无效 Invalid wall color'
           if (p.floorColor !== undefined && !isWallColor(p.floorColor))
@@ -1096,6 +1103,7 @@ export const useStore = create<HGState>()(
             wallHeight,
             seed: typeof p.seed === 'string' && p.seed.trim() ? p.seed.trim().toUpperCase() : randomSeed(),
             extras: Number.isFinite(p.extras) ? Math.max(0, Math.min(100, Math.round(p.extras))) : 50,
+            wallMaterial: p.wallMaterial ?? 'toon',
             wallColor: p.wallColor ?? SHELL.wall,
             roomFinishes: Object.fromEntries(Object.entries(finishColors(p.roomFinishes ?? {})).flatMap(([id, f]) => idMap.has(id) ? [[idMap.get(id)!, f]] : [])),
             floorColor: p.floorColor ?? SHELL.floor,
@@ -1467,6 +1475,7 @@ export const useStore = create<HGState>()(
         home: s.home,
         seed: s.seed,
         wallHeight: s.wallHeight,
+        wallMaterial: s.wallMaterial,
         wallColor: s.wallColor,
         floorColor: s.floorColor,
         cutawayWalls: s.cutawayWalls,
@@ -1495,6 +1504,7 @@ export const useStore = create<HGState>()(
         if (state && !validWallTexture(state.wallTexture)) state.wallTexture = null
         if (state && !validWallTexture(state.ceilingTexture)) state.ceilingTexture = null
         if (state && !validWallTexture(state.floorTexture)) state.floorTexture = null
+        if (state && !isWallSurface(state.wallMaterial)) state.wallMaterial = 'toon'
         if (state && !isWallColor(state.wallColor)) state.wallColor = SHELL.wall
         if (state && !isWallColor(state.floorColor)) state.floorColor = SHELL.floor
         // restored uploads are metadata-only in storage; re-register them in the live registry
