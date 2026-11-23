@@ -1,32 +1,30 @@
 /* ---------------------------------------------------------------------------
-   Curated toy palette — the single source of color for parametric furniture,
-   the room shell and thumbnails. Keep every new color here: the cartoon look
-   stays "colorful but one coherent set" only if nothing picks its own hex.
+   Default finishes for parametric furniture and the room shell.
 --------------------------------------------------------------------------- */
 
 export const PALETTE = {
-  /** warm near-black: edge lines everywhere */
+  /** warm near-black: fittings and edit guides */
   ink: '#2E2A26',
   /** warm cream: walls, linens, door panels */
   cream: '#FFF3DC',
   /** light warm wood: floor, table tops */
-  wood: '#D9A066',
+  wood: '#BC946C',
   /** darker wood: legs, frames, shelf backs */
-  woodDark: '#A9764B',
-  /** coral red: sofas, stools, accents */
-  coral: '#FF8A70',
-  /** soft pink: cushions, rug */
-  pink: '#FF9FB2',
-  /** sunny yellow: lampshades, chair pads */
-  yellow: '#FFC93C',
+  woodDark: '#835F44',
+  /** clay upholstery: sofas and stools */
+  coral: '#AD7B65',
+  /** light woven fabric: cushions and rugs */
+  pink: '#C1A695',
+  /** brass-toned lampshades and chair pads */
+  yellow: '#BFA568',
   /** leaf green: plants */
-  green: '#7FB069',
+  green: '#637852',
   /** terracotta: plant pots */
-  terra: '#E07A5F',
+  terra: '#A95E46',
   /** teal: armchair, bathroom-ish accents */
-  teal: '#57B8A2',
+  teal: '#63837C',
   /** mid blue: bed throw, TV glow */
-  blue: '#6FA8DC',
+  blue: '#688399',
   /** light sky blue: window glass, pillows */
   sky: '#A8D8F0',
   /** soft lavender: shadows/AO tint */

@@ -1,12 +1,10 @@
 import { Edges, Outlines, RoundedBox } from '@react-three/drei'
 import type { ThreeElements } from '@react-three/fiber'
 import type { ReactNode } from 'react'
-import { toonGradientMap } from '../../lib/toon'
 import { PALETTE } from '../palette'
 
-/** Shared look: flat toon colors with warm dark edges (cel-shaded cartoon). */
+/** Guide and selection colors for the editor. */
 export const EDGE = PALETTE.ink
-export const SELECT_FILL = '#bcd3ff'
 export const SELECT_EDGE = '#2f6bff'
 
 /** Props of every parametric furniture component. */
@@ -36,35 +34,10 @@ export function bool(
   return typeof v === 'boolean' ? v : fallback
 }
 
-/** Standard toon material (blue-tinted while selected). */
-export function Mat({ selected, color }: { selected?: boolean; color?: string }) {
-  return (
-    <meshToonMaterial
-      color={selected ? SELECT_FILL : (color ?? PALETTE.cream)}
-      gradientMap={toonGradientMap()}
-    />
-  )
-}
-
-/** Standard dark outline (blue while selected). Place inside a mesh. */
-export function EdgeLines({ selected }: { selected?: boolean }) {
-  return <Edges threshold={20} lineWidth={1} color={selected ? SELECT_EDGE : EDGE} />
-}
-
-/**
- * Silhouette outline (1px, blue while selected). For smooth geometry
- * (RoundedBox etc.) where EdgesGeometry finds no hard crease at all — the
- * inverted hull always shows a contour, and seams between adjacent parts
- * still read through the gaps.
- */
-export function SilhouetteLines({ selected }: { selected?: boolean }) {
-  return <Outlines thickness={1} color={selected ? SELECT_EDGE : EDGE} />
-}
-
 type MeshProps = Omit<ThreeElements['mesh'], 'children' | 'args' | 'ref'>
 
 /**
- * Mesh wrapper with the standard toon material + edge lines.
+ * Mesh wrapper with a matte material and blue selection edges.
  * Pass a geometry element as children:
  *   <Edged color={PALETTE.wood} position={...}><boxGeometry args={[1, 1, 1]} /></Edged>
  */
@@ -77,8 +50,8 @@ export function Edged({
   return (
     <mesh castShadow receiveShadow {...props}>
       {children}
-      <Mat selected={selected} color={color} />
-      <EdgeLines selected={selected} />
+      <meshStandardMaterial color={color ?? PALETTE.cream} roughness={0.8} />
+      {selected && <Edges threshold={20} lineWidth={1} color={SELECT_EDGE} />}
     </mesh>
   )
 }
@@ -105,8 +78,8 @@ export function Rounded({
   return (
     <RoundedBox args={args} radius={radius} smoothness={smoothness} castShadow receiveShadow {...props}>
       {children}
-      <Mat selected={selected} color={color} />
-      <SilhouetteLines selected={selected} />
+      <meshStandardMaterial color={color ?? PALETTE.cream} roughness={0.8} />
+      {selected && <Outlines thickness={1} color={SELECT_EDGE} />}
     </RoundedBox>
   )
 }

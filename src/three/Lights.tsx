@@ -2,12 +2,7 @@ import { useStore } from '../state/store'
 import { homeAABB, homeForRoomLevel } from '../state/home'
 import { useUI } from '../ui/uiStore'
 
-/**
- * Toon lighting: warm sky / soft lavender ground hemisphere fill (the lavender
- * bounce gives shadows their pastel purple tint) plus one directional "sun"
- * shining from the window side (-x), high up, casting soft PCF shadows sized
- * to the home.
- */
+/** Daylight from the window side (-x), with neutral sky and warm floor bounce. */
 export default function Lights({ levelId }: { levelId?: string }) {
   const home = useStore((s) => s.home)
   const activeRoomId = useStore(s=>s.activeRoomId)
@@ -20,7 +15,7 @@ export default function Lights({ levelId }: { levelId?: string }) {
 
   return (
     <>
-      <hemisphereLight name="scene-ambient" args={['#FFF6E8', '#D9C8E8', lighting.ambient]} />
+      <hemisphereLight name="scene-ambient" args={['#f4f7ff', '#c8b8a4', lighting.ambient]} />
       <directionalLight
         name="scene-sun"
         position={[x * Math.cos(angle) + z * Math.sin(angle), lighting.height, z * Math.cos(angle) - x * Math.sin(angle)]}

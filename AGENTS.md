@@ -65,7 +65,7 @@ IndexedDB 键约定：
 
 - 编辑 Canvas 使用 `frameloop="demand"`，静止时不重绘。非 React 的拖拽队列、相机过渡及截图必须主动 `invalidate()`；过渡期间逐帧续调度，结束后停止。采集加载等待也要刷新场景，恢复截图视角后刷新原画面。`scripts/test-idle-rendering.mjs` 检查静止零绘制和编辑后恢复。
 
-- 家具与壳体使用 `MeshToonMaterial`、共享四阶 `toonGradientMap()`、castShadow/receiveShadow。`src/lib/toon.ts` 的 `applyToon` 保留源资产颜色和贴图，按源材质 uuid 共享缓存；`userData.shared` 材质禁止 dispose，缩略图清理必须跳过。源资产有负缩放，使用 DoubleSide。
+- 内建家具和默认壳体使用 `MeshStandardMaterial` 并保留 castShadow/receiveShadow。GLB 保留源材质属性和所有材质槽，场景实例通过 `EdgedModel` 共享双面材质副本；仅选中家具显示蓝色轮廓。工程里保存的旧墙面材质值 `toon` 仍表示默认墙面。
 - 参数化/壳体颜色来自 `src/models/palette.ts` 的 PALETTE/SHELL，不散落 hex。`parametric/shared.tsx` 的 `Edged/Rounded/Mat` 接受 color。硬边用 `drei <Edges lineWidth={1}>`，圆滑件用 `<Outlines thickness={1}>`；`EdgedModel.edgeModeFor` 按几何体缓存，RoundedBox 恒用 Outlines。
 - 灯光保持暖白半球天光、淡紫地面反照、微暖平行光、淡紫 N8AO；画布背景为 `src/styles.css` 奶油径向渐变。
 - 旧矩形模式的壳体由 `src/gen/walls.ts` 的 `deriveWalls(home, wallHeight)` 推导，不另存墙体状态。共边内墙只渲染一次，先减 `fullHeight` 打通区间再切段，完全打通为零墙段。外墙内皮贴房间边，向外鼓 `WALL_T=0.12`；阳台外缘通高开口渲染 `PARAPET_H=1.05` 护栏半墙。cutaway 仅注册外墙 normal（含护栏），内墙/隔墙永不隐藏。floorSlab 开为 homeAABB 整块楼板，关为逐房间薄板。

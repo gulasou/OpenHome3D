@@ -2,35 +2,33 @@ import { useMemo } from 'react'
 import * as THREE from 'three'
 import { useGLTF, Edges, Outlines } from '@react-three/drei'
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { EDGE, SELECT_EDGE } from '../models/parametric/shared'
-import { applyToon, toonGradientMap } from '../lib/toon'
+import { SELECT_EDGE } from '../models/parametric/shared'
 import { fitModelBox } from './modelFit'
 
-/** GLB selection tint (slightly deeper than the parametric SELECT_FILL). */
-const GLB_SELECT_FILL = '#c9d9ff'
+const materialCache = new WeakMap<THREE.Material, THREE.Material>()
 
-// One shared toon material instance for every selected GLB mesh in the scene.
-// DoubleSide: some source models carry mirrored (negative-scale) transforms —
-// single-sided materials would render them inside-out and near-black.
-const selectedMaterial = new THREE.MeshToonMaterial({
-  color: GLB_SELECT_FILL,
-  gradientMap: toonGradientMap(),
-  side: THREE.DoubleSide,
-})
+function modelMaterial(source: THREE.Material) {
+  let material = materialCache.get(source)
+  if (!material) {
+    material = source.clone()
+    // Some source models use mirrored (negative-scale) transforms.
+    material.side = THREE.DoubleSide
+    material.userData.shared = true
+    materialCache.set(source, material)
+  }
+  return material
+}
 
 interface FlatMesh {
   key: string
   geometry: THREE.BufferGeometry
-  /** toonified source material (shared cache in lib/toon — never dispose) */
-  material: THREE.Material
+  /** Source material properties, shared across instances. */
+  material: THREE.Material | THREE.Material[]
   position: THREE.Vector3
   quaternion: THREE.Quaternion
   scale: THREE.Vector3
   morphTargetInfluences?: number[]
   morphTargetDictionary?: Record<string, number>
-  edgeThreshold: number
-  /** geometry too smooth for EdgesGeometry at any sane threshold — use hull outline */
-  outlineOnly: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -77,8 +75,7 @@ export interface EdgedModelProps {
 }
 
 /**
- * GLB rendered in the house cartoon style: the source asset's own flat colors
- * as toon materials, dark edge lines, auto-grounded (min.y = 0, centered on
+ * GLB with its authored materials, auto-grounded (min.y = 0, centered on
  * x/z; with `hang`, max.y = 0 instead) and uniformly scaled so its
  * bounding-box footprint fits inside `footprint`.
  *
@@ -90,7 +87,6 @@ export default function EdgedModel({ url, footprint, selected, hang }: EdgedMode
 
   const { meshes, box } = useMemo(() => {
     const root = skeletonClone(scene)
-    applyToon(root)
     root.updateMatrixWorld(true)
     const rootInv = root.matrixWorld.clone().invert()
     const meshes: FlatMesh[] = []
@@ -105,14 +101,13 @@ export default function EdgedModel({ url, footprint, selected, hang }: EdgedMode
       meshes.push({
         key: m.uuid,
         geometry: m.geometry,
-        material: Array.isArray(m.material) ? m.material[0] : m.material,
+        material: Array.isArray(m.material) ? m.material.map(modelMaterial) : modelMaterial(m.material),
         position,
         quaternion,
         scale,
         // Rebuilt meshes need the source shape-key weights, not only its geometry.
         morphTargetInfluences: m.morphTargetInfluences?.slice(),
         morphTargetDictionary: m.morphTargetDictionary ? { ...m.morphTargetDictionary } : undefined,
-        ...edgeModeFor(m.geometry),
       })
     })
     return { meshes, box: new THREE.Box3().setFromObject(root) }
@@ -122,18 +117,21 @@ export default function EdgedModel({ url, footprint, selected, hang }: EdgedMode
 
   return (
     <group position={offset} scale={scaleFactor}>
-      {meshes.map((m) => (
-        <group key={m.key} position={m.position} quaternion={m.quaternion} scale={m.scale}>
-          <mesh geometry={m.geometry} material={selected ? selectedMaterial : m.material}
-            morphTargetInfluences={m.morphTargetInfluences} morphTargetDictionary={m.morphTargetDictionary} castShadow receiveShadow>
-            {m.outlineOnly ? (
-              <Outlines thickness={1} color={selected ? SELECT_EDGE : EDGE} />
-            ) : (
-              <Edges threshold={m.edgeThreshold} lineWidth={1} color={selected ? SELECT_EDGE : EDGE} />
-            )}
-          </mesh>
-        </group>
-      ))}
+      {meshes.map((m) => {
+        const edge = selected ? edgeModeFor(m.geometry) : null
+        return (
+          <group key={m.key} position={m.position} quaternion={m.quaternion} scale={m.scale}>
+            <mesh geometry={m.geometry} material={m.material}
+              morphTargetInfluences={m.morphTargetInfluences} morphTargetDictionary={m.morphTargetDictionary} castShadow receiveShadow>
+              {edge && (edge.outlineOnly ? (
+                <Outlines thickness={1} color={SELECT_EDGE} />
+              ) : (
+                <Edges threshold={edge.edgeThreshold} lineWidth={1} color={SELECT_EDGE} />
+              ))}
+            </mesh>
+          </group>
+        )
+      })}
     </group>
   )
 }

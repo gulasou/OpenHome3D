@@ -64,7 +64,7 @@ body {
 .app-canvas {
   position: fixed;
   inset: 0 0 0 var(--sidebar-w);
-  background: radial-gradient(ellipse at 50% 40%, #fdf3e0 0%, #f2dfc4 100%);
+  background: radial-gradient(ellipse at 50% 40%, #f1f0eb 0%, #d8d8d3 100%);
   transition: left 0.18s ease;
   will-change: left;
 }

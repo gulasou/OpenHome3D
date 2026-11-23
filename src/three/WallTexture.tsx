@@ -3,7 +3,6 @@ import { useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useStore } from '../state/store'
 import { loadWallTexture, type WallTextureRef } from '../lib/wallTexture'
-import { toonGradientMap } from '../lib/toon'
 
 type Loaded = Record<string, { texture: THREE.Texture | null; error: string }>
 const WallMap = createContext<Loaded>({})
@@ -82,5 +81,5 @@ export function WallMaterial({ color, floor = false, ceiling = false, side = THR
   if (preset === 'tile') return <meshPhongMaterial key={key} {...props} shininess={48} specular="#dddddd" />
   if (preset === 'paint') return <meshLambertMaterial key={key} {...props} />
   if (preset === 'brick') return <meshStandardMaterial key={key} {...props} roughness={1} bumpMap={texture ?? brickBumpMap()} bumpScale={0.008} />
-  return <meshToonMaterial key={key} {...props} gradientMap={toonGradientMap()} />
+  return <meshStandardMaterial key={key} {...props} roughness={floor ? 0.65 : 0.9} />
 }
