@@ -5,6 +5,7 @@ import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.j
 import { EDGE, SELECT_EDGE } from '../models/parametric/shared'
 import { applyToon, toonGradientMap } from '../lib/toon'
 import { fitModelBox } from './modelFit'
+import { useWalkthroughLook } from './panoramaState'
 
 /** GLB selection tint (slightly deeper than the parametric SELECT_FILL). */
 const GLB_SELECT_FILL = '#c9d9ff'
@@ -87,11 +88,21 @@ export interface EdgedModelProps {
  */
 export default function EdgedModel({ url, footprint, selected, hang }: EdgedModelProps) {
   const { scene } = useGLTF(url)
+  const walking = useWalkthroughLook()
 
-  const { meshes, box } = useMemo(() => {
+  const { meshes, box, authored } = useMemo(() => {
     const root = skeletonClone(scene)
-    applyToon(root)
     root.updateMatrixWorld(true)
+    const box = new THREE.Box3().setFromObject(root)
+    if (walking) {
+      // Render the authored hierarchy so skinning, material groups and all PBR maps stay intact.
+      root.traverse(o => {
+        const mesh = o as THREE.Mesh
+        if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true }
+      })
+      return { meshes: [], box, authored: root }
+    }
+    applyToon(root)
     const rootInv = root.matrixWorld.clone().invert()
     const meshes: FlatMesh[] = []
     root.traverse((o) => {
@@ -115,14 +126,14 @@ export default function EdgedModel({ url, footprint, selected, hang }: EdgedMode
         ...edgeModeFor(m.geometry),
       })
     })
-    return { meshes, box: new THREE.Box3().setFromObject(root) }
-  }, [scene])
+    return { meshes, box, authored: null }
+  }, [scene, walking])
 
   const { scale: scaleFactor, offset } = useMemo(() => fitModelBox(box, footprint, hang), [box, footprint, hang])
 
   return (
     <group position={offset} scale={scaleFactor}>
-      {meshes.map((m) => (
+      {authored ? <primitive object={authored} /> : meshes.map((m) => (
         <group key={m.key} position={m.position} quaternion={m.quaternion} scale={m.scale}>
           <mesh geometry={m.geometry} material={selected ? selectedMaterial : m.material}
             morphTargetInfluences={m.morphTargetInfluences} morphTargetDictionary={m.morphTargetDictionary} castShadow receiveShadow>

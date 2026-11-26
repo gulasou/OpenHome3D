@@ -40,6 +40,7 @@ export default function Sofa({
       <Rounded
         selected={selected}
         color={bodyC}
+        fabric
         args={[w, baseH, d]}
         radius={r}
         position={[0, legH + baseH / 2, 0]}
@@ -49,6 +50,7 @@ export default function Sofa({
           key={`s${i}`}
           selected={selected}
           color={cushC}
+          fabric
           args={[seatW - 0.02, cushH, d - 0.24]}
           radius={r}
           position={[-innerW / 2 + seatW * (i + 0.5), legH + baseH + cushH / 2, 0.04]}
@@ -57,6 +59,7 @@ export default function Sofa({
       <Rounded
         selected={selected}
         color={bodyC}
+        fabric
         args={[w, baseH + backH + 0.12, 0.16]}
         radius={r}
         position={[0, legH + (baseH + backH + 0.12) / 2, -d / 2 + 0.08]}
@@ -66,6 +69,7 @@ export default function Sofa({
           key={`b${i}`}
           selected={selected}
           color={cushC}
+          fabric
           args={[seatW - 0.04, backH, 0.15]}
           radius={r}
           position={[
@@ -82,6 +86,7 @@ export default function Sofa({
             key={s}
             selected={selected}
             color={bodyC}
+            fabric
             args={[armW, baseH + 0.22, d]}
             radius={r}
             position={[s * (w / 2 - armW / 2), legH + (baseH + 0.22) / 2, 0]}

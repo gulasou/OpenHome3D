@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { useStore } from '../state/store'
 import { loadWallTexture, type WallTextureRef } from '../lib/wallTexture'
 import { toonGradientMap } from '../lib/toon'
+import { useWalkthroughLook } from './panoramaState'
 
 type Loaded = Record<string, { texture: THREE.Texture | null; error: string }>
 const WallMap = createContext<Loaded>({})
@@ -69,6 +70,7 @@ function brickBumpMap() {
 }
 
 export function WallMaterial({ color, floor = false, ceiling = false, side = THREE.FrontSide, roomId, attach }: { color: string; floor?: boolean; ceiling?: boolean; side?: THREE.Side; roomId?: string; attach?: string }) {
+  const walking = useWalkthroughLook()
   const field = ceiling ? 'ceilingTexture' : floor ? 'floorTexture' : 'wallTexture', colorField = floor ? 'floorColor' : 'wallColor'
   const finish = useStore(s => roomId ? s.roomFinishes[roomId] : undefined)
   const global = useStore(s => s[field])
@@ -79,6 +81,10 @@ export function WallMaterial({ color, floor = false, ceiling = false, side = THR
   const preset = floor || ceiling ? 'toon' : finish?.wallMaterial ?? wallMaterial
   const props = { attach, side, color: texture ? 'white' : ceiling ? color : finish?.[colorField] ?? color, map: texture }
   const key = texture?.uuid ?? 'solid'
+  if (walking && preset !== 'brick') {
+    const roughness = preset === 'tile' ? .24 : floor ? .48 : .91
+    return <meshStandardMaterial key={key} {...props} roughness={roughness} />
+  }
   if (preset === 'tile') return <meshPhongMaterial key={key} {...props} shininess={48} specular="#dddddd" />
   if (preset === 'paint') return <meshLambertMaterial key={key} {...props} />
   if (preset === 'brick') return <meshStandardMaterial key={key} {...props} roughness={1} bumpMap={texture ?? brickBumpMap()} bumpScale={0.008} />

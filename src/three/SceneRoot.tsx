@@ -12,7 +12,7 @@ import Home from './Home'
 import HomeEditor from './HomeEditor'
 import FurnitureItem from './FurnitureItem'
 import Effects from './Effects'
-import { usePanoramaCapture } from './panoramaState'
+import { usePanoramaCapture, WalkthroughLook } from './panoramaState'
 import PanoramaCeilings from './PanoramaCeilings'
 import PanoramaAssets from './PanoramaAssets'
 import { WallTextureProvider } from './WallTexture'
@@ -188,6 +188,7 @@ export default function SceneRoot() {
       }}
     >
       <CameraRig />
+      <WalkthroughLook.Provider value={walking}>
       <Lights levelId={captureLevel ?? undefined}/>
       <WallTextureProvider>
       <WallTextureProvider floor>
@@ -217,6 +218,7 @@ export default function SceneRoot() {
       </WallTextureProvider>
       </WallTextureProvider>
       </WallTextureProvider>
+      </WalkthroughLook.Provider>
       <group visible={!capture}>
         {planTab === 'home' && !architecture && !mounting && <HomeEditor />}
         {!capture && <WallMountEditor />}

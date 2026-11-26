@@ -13,6 +13,7 @@ import { wallTextureUV } from './wallTextureUV'
 import { useWallMountDraft } from '../state/wallMountDraft'
 import { finishGeometry, type FinishSurface } from './finishGeometry'
 import FinishMaterials from './FinishMaterials'
+import { useWalkthroughLook } from './panoramaState'
 
 const SILL = 0.55
 const WIN_TOP = 2.4
@@ -20,7 +21,7 @@ const DOOR_H = 2.05
 const SLAB_H = 0.15
 const SLAB_OVERHANG = 0.25
 
-/** Standard toon shell mesh with cast/receive shadows and a dark outline. */
+/** Shell and trim share geometry between the editor and the interior view. */
 function WallMesh({
   geometry,
   args,
@@ -38,6 +39,7 @@ function WallMesh({
   floor?: boolean
   finish?: FinishSurface
 }) {
+  const walking = useWalkthroughLook()
   const [w, h, d] = args ?? [], [x, y, z] = position
   const box = useMemo(() => {
     if (w === undefined || h === undefined || d === undefined) return undefined
@@ -52,8 +54,11 @@ function WallMesh({
   useEffect(() => () => finished?.dispose(), [finished])
   return (
     <mesh castShadow receiveShadow geometry={finished ?? source} position={position}>
-      {finished ? <FinishMaterials geometry={finished} color={color} floor={floor} /> : wall || floor ? <WallMaterial color={color} floor={floor} /> : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
-      <Edges threshold={20} lineWidth={1} color={EDGE} />
+      {finished ? <FinishMaterials geometry={finished} color={color} floor={floor} />
+        : wall || floor ? <WallMaterial color={color} floor={floor} />
+        : walking ? <meshStandardMaterial color={color} roughness={0.42} />
+        : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
+      {!walking && <Edges threshold={20} lineWidth={1} color={EDGE} />}
     </mesh>
   )
 }
@@ -322,7 +327,7 @@ export default function Home({ capture = false, walking = false }: { capture?: b
                     <meshStandardMaterial
                       color={SHELL.glass}
                       transparent
-                      opacity={0.35}
+                      opacity={walking ? 0.14 : 0.35}
                       roughness={0.1}
                       metalness={0}
                       depthWrite={false}

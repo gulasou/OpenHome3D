@@ -1,12 +1,16 @@
 import { Edged, bool, num, type ParametricProps } from './shared'
 import { PALETTE } from '../palette'
+import { useWalkthroughLook } from '../../three/panoramaState'
 
 /** Floor lamp: pole or tripod base with a drum/cone shade. */
 export default function FloorLamp({ params, selected }: ParametricProps) {
   const h = num(params, 'Height', 1.6)
   const tripod = bool(params, 'Tripod', false)
+  const walking = useWalkthroughLook()
   const cone = bool(params, 'Cone', false)
   const shadeH = cone ? 0.2 : 0.24
+  const poleBottom = walking && !tripod ? .015 : .18
+  const poleTop = h - shadeH + .02
   return (
     <group>
       {tripod ? (
@@ -29,10 +33,10 @@ export default function FloorLamp({ params, selected }: ParametricProps) {
           <cylinderGeometry args={[0.14, 0.15, 0.02, 20]} />
         </Edged>
       )}
-      <Edged selected={selected} color={PALETTE.ink} position={[0, (h - shadeH) / 2 + 0.1, 0]}>
-        <cylinderGeometry args={[0.014, 0.014, h - shadeH - 0.16, 8]} />
+      <Edged selected={selected} color={PALETTE.ink} position={[0, (poleTop + poleBottom) / 2, 0]}>
+        <cylinderGeometry args={[0.014, 0.014, poleTop - poleBottom, 8]} />
       </Edged>
-      <Edged selected={selected} color={PALETTE.yellow} position={[0, h - shadeH / 2, 0]}>
+      <Edged selected={selected} color={walking ? '#d7c6a7' : PALETTE.yellow} position={[0, h - shadeH / 2, 0]}>
         {cone ? (
           <cylinderGeometry args={[0.09, 0.18, shadeH, 20, 1, true]} />
         ) : (

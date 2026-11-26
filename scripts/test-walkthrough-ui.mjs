@@ -13,6 +13,15 @@ async function click(page, text, root = 'dialog[open]') {
   assert.ok(handle.asElement(), text); await handle.asElement().click(); await handle.dispose()
 }
 const position = page => page.$eval('.walk-viewer canvas', c => JSON.parse(c.dataset.walkPosition))
+const furnitureMaterials = page => page.evaluate(() => ['chair', 'toaster'].map(id => {
+  const names = new Set()
+  window.__three.get().scene.getObjectByName(`furniture:${id}`).traverse(mesh => {
+    if (mesh.isMesh && mesh.castShadow) {
+      for (const m of [mesh.material].flat()) names.add([m.type, m.name].filter(Boolean).join('/'))
+    }
+  })
+  return [...names].sort()
+}))
 async function ready(page) { await page.waitForFunction(() => !!document.querySelector('.walk-viewer canvas')?.dataset.walkPosition && !document.querySelector('.walk-dialog .tour-loading'), { timeout: 60000 }) }
 try {
   for (const viewport of [{ width: 1440, height: 1000 }]) {
@@ -30,7 +39,10 @@ try {
       await page.evaluate(narrowDoor => {
         const room = (id, x) => ({ id, name: id, type: 'living', rect: { x, z: 0, w: 6, d: 6 }, partitionHeight: 0, salt: 0 })
         window.__store.setState({ home: { rooms: [room('a', -3), room('b', 3)], openings: [{ id: 'door', a: 'a', b: 'b', side: 'e', kind: 'door', width: narrowDoor ? .3 : 1, offset: narrowDoor ? 3 : 4 }] },
-          furniture: [{ id: 'chair', roomId: 'a', modelId: 'builtin:chair', position: [1,1], rotationY: 0, scale: 1, params: {} }], activeRoomId: 'a', selectedId: 'chair', planTab: 'home' })
+          furniture: [
+            { id: 'chair', roomId: 'a', modelId: 'builtin:chair', position: [1,1], rotationY: 0, scale: 1, params: {} },
+            { id: 'toaster', roomId: 'b', modelId: 'kenney:toaster', position: [2,2], rotationY: 0, scale: 1, params: {} },
+          ], activeRoomId: 'a', selectedId: 'chair', planTab: 'home' })
       }, true)
       await pause(800)
       await page.evaluate(async () => { (await import('/src/three/runtime.ts')).requestView('iso-ne') })
@@ -42,6 +54,9 @@ try {
         return {project:s.exportProject(),active:s.activeRoomId,selected:s.selectedId,camera:r.camera.position.toArray(),target:r.controls.target.toArray(),frameloop:r.frameloop}
       })
       await click(page, '自由漫游', '.topbar'); await ready(page)
+      assert.deepEqual(await furnitureMaterials(page), [
+        ['MeshStandardMaterial'], ['MeshStandardMaterial/metal', 'MeshStandardMaterial/metalMedium'],
+      ], 'walkthrough uses PBR and keeps both authored GLB finishes')
       await pause(500)
       const idleBefore=await page.evaluate(()=>({walk:Number(document.querySelector('.walk-viewer canvas').dataset.walkFrames),editor:window.__editorDraws,loop:window.__three.get().frameloop}))
       assert.ok(idleBefore.walk>0,'viewer has rendered');assert.equal(idleBefore.loop,'demand')
@@ -95,6 +110,7 @@ try {
       await page.select('[aria-label="漫游目标房间"]','a');await click(page,'前往房间');await click(page,'停止移动');await pause(100)
       assert.equal(await page.$eval('.walk-viewer canvas',c=>c.dataset.walkMoving),'false')
       await click(page,'退出漫游');await pause(500)
+      assert.deepEqual(await furnitureMaterials(page), [['MeshToonMaterial'], ['MeshToonMaterial']], 'editor restores cartoon furniture')
       const after=await page.evaluate(async()=>{const s=window.__store.getState(),r=window.__three.get(),{usePanoramaCapture}=await import('/src/three/panoramaState.ts');return{project:s.exportProject(),active:s.activeRoomId,selected:s.selectedId,camera:r.camera.position.toArray(),target:r.controls.target.toArray(),frameloop:r.frameloop,capture:usePanoramaCapture.getState().levelId,walking:usePanoramaCapture.getState().walking}})
       assert.equal(after.capture,null);assert.equal(after.walking,false)
       for(const key of ['project','active','selected','camera','target','frameloop'])assert.deepEqual(after[key],before[key],`${key} restored`)

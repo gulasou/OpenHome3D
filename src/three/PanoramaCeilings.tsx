@@ -5,8 +5,10 @@ import { tourRooms } from '../lib/panorama'
 import { floorPieces } from '../gen/architectureGeometry'
 import { SHELL } from '../models/palette'
 import { WallMaterial } from './WallTexture'
+import { useWalkthroughLook } from './panoramaState'
 
 export default function PanoramaCeilings({ levelId }: { levelId: string }) {
+  const walking = useWalkthroughLook()
   const home = useStore(s => s.home), height = useStore(s => s.wallHeight)
   const rooms = useMemo(() => tourRooms(home, height).filter(r => r.levelId === levelId), [home, height, levelId])
   const geometry = useMemo(() => {
@@ -27,7 +29,7 @@ export default function PanoramaCeilings({ levelId }: { levelId: string }) {
     return result
   }, [home, rooms, levelId])
   useEffect(() => () => geometry.dispose(), [geometry])
-  return <mesh name="panorama-ceilings" geometry={geometry} receiveShadow>
-    {rooms.map((r, i) => <WallMaterial key={r.room.id} attach={`material-${i}`} ceiling roomId={r.room.id} color={SHELL.wall} side={THREE.DoubleSide}/>)}
+  return <mesh name="panorama-ceilings" geometry={geometry} castShadow={walking} receiveShadow>
+    {rooms.map((r, i) => <WallMaterial key={r.room.id} attach={`material-${i}`} ceiling roomId={r.room.id} color={walking ? '#f2f1ec' : SHELL.wall} side={THREE.DoubleSide}/>)}
   </mesh>
 }

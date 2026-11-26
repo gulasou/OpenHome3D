@@ -3,9 +3,10 @@ import type { RootState } from '@react-three/fiber'
 import type { PlanPoint } from '../state/architecture'
 import type { WalkMap } from '../lib/walkthrough'
 import { pointInPolygon } from '../gen/architectureGeometry'
-import { PALETTE, SHELL } from '../models/palette'
+import { PALETTE } from '../models/palette'
 import { usePanoramaCapture } from './panoramaState'
 import { waitForPanoramaAssets } from './panoramaCapture'
+import { createWalkRendering } from './walkRendering'
 
 export type WalkStatus = { phase: 'loading' | 'ready' | 'moving' | 'error'; message: string; room: string }
 
@@ -17,9 +18,8 @@ export function startWalkthrough(root: RootState, canvas: HTMLCanvasElement, map
   const levelId = map.rooms.find(r => r.room.id === roomId)!.levelId
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
-  renderer.setClearColor(SHELL.wall)
   const original = root.get().gl
-  renderer.toneMapping = original.toneMapping; renderer.toneMappingExposure = original.toneMappingExposure
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.outputColorSpace = original.outputColorSpace
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = original.shadowMap.type
   renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true
@@ -32,9 +32,9 @@ export function startWalkthrough(root: RootState, canvas: HTMLCanvasElement, map
   let down: { id: number; x: number; y: number; yaw: number; pitch: number; moved: boolean } | null = null
   const abort = new AbortController(), raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2()
   const direction = new THREE.Vector3(), normal = new THREE.Vector3()
-  const overlay = new THREE.Scene()
   const marker = new THREE.Mesh(new THREE.RingGeometry(.13, .21, 32), new THREE.MeshBasicMaterial({ color: PALETTE.blue, side: THREE.DoubleSide }))
-  marker.rotation.x = -Math.PI / 2; marker.visible = false; overlay.add(marker)
+  marker.rotation.x = -Math.PI / 2; marker.visible = false
+  const view = createWalkRendering(renderer, root.get().scene, camera, marker)
   const position = (): PlanPoint => [camera.position.x, camera.position.z]
   const roomName = () => map.rooms.find(r => pointInPolygon(position(), r.polygon))?.room.name ?? '门口'
   const report = (phase: WalkStatus['phase'], message: string) => status({ phase, message, room: roomName() })
@@ -99,7 +99,10 @@ export function startWalkthrough(root: RootState, canvas: HTMLCanvasElement, map
   }
   const resize = () => {
     const { width, height } = canvas.getBoundingClientRect()
-    if (width > 0 && height > 0) { renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix(); dirty = true }
+    if (width > 0 && height > 0) {
+      renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix()
+      view.resize(width, height); dirty = true
+    }
   }
   const observer = new ResizeObserver(resize); observer.observe(canvas); resize()
   canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointermove', onMove)
@@ -111,7 +114,7 @@ export function startWalkthrough(root: RootState, canvas: HTMLCanvasElement, map
     canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointermove', onMove)
     canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('pointercancel', onUp); canvas.removeEventListener('lostpointercapture', onUp)
     canvas.removeEventListener('wheel', onWheel); canvas.removeEventListener('keydown', onKey)
-    marker.geometry.dispose(); marker.material.dispose(); renderer.dispose()
+    view.dispose(); marker.geometry.dispose(); marker.material.dispose(); renderer.dispose()
     if (editorPaused) { root.get().setFrameloop(editorLoop); root.get().invalidate() }
     usePanoramaCapture.setState({ levelId: null, error: null, walking: false })
     delete canvas.dataset.walkPosition; delete canvas.dataset.walkMoving; delete canvas.dataset.walkFov; delete canvas.dataset.walkFrames
@@ -137,8 +140,7 @@ export function startWalkthrough(root: RootState, canvas: HTMLCanvasElement, map
       }
       if (dirty) {
         orient()
-        renderer.autoClear = true; renderer.render(root.get().scene, camera)
-        renderer.autoClear = false; renderer.render(overlay, camera)
+        view.render()
         dirty = false
         if (import.meta.env.DEV) { canvas.dataset.walkPosition = JSON.stringify(position()); canvas.dataset.walkMoving = String(route.length > 0); canvas.dataset.walkFov = String(camera.fov); canvas.dataset.walkFrames = String(Number(canvas.dataset.walkFrames ?? 0) + 1) }
       }
@@ -149,6 +151,7 @@ export function startWalkthrough(root: RootState, canvas: HTMLCanvasElement, map
   report('loading', '正在加载此楼层的模型…')
   void waitForPanoramaAssets(root, levelId, abort.signal).then(() => {
     if (stopped) return
+    view.prepare()
     root.get().setFrameloop('demand'); editorPaused = true
     ready = true; last = performance.now(); report('ready', '点击地面移动，拖动环顾四周'); animation = requestAnimationFrame(tick)
   }).catch(error => { if (!stopped) { report('error', error instanceof Error ? error.message : '模型加载失败'); dispose() } })

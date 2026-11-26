@@ -10,6 +10,7 @@ export default function Rug({ params, selected }: ParametricProps) {
     <Rounded
       selected={selected}
       color={PALETTE.pink}
+      fabric
       args={[w, 0.015, d]}
       radius={rounded ? 0.09 : 0.008}
       position={[0, 0.0075, 0]}

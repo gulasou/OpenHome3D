@@ -35,6 +35,7 @@ export default function Bed({ params, selected }: ParametricProps) {
       <Rounded
         selected={selected}
         color={PALETTE.blue}
+        fabric
         args={[w - 0.08, mattH, d - 0.08]}
         radius={0.045}
         position={[0, legH + frameH + mattH / 2, 0.02]}
@@ -55,6 +56,7 @@ export default function Bed({ params, selected }: ParametricProps) {
             key={i}
             selected={selected}
             color={PALETTE.cream}
+            fabric
             args={[Math.min(0.6, w / 2 - 0.12), 0.11, 0.34]}
             radius={0.05}
             position={[x, legH + frameH + mattH + 0.055, -d / 2 + 0.32]}

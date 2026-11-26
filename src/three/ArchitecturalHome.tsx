@@ -11,16 +11,20 @@ import { wallTextureUV } from './wallTextureUV'
 import { useWallMountDraft } from '../state/wallMountDraft'
 import { finishGeometry, type FinishSurface } from './finishGeometry'
 import FinishMaterials from './FinishMaterials'
+import { useWalkthroughLook } from './panoramaState'
 
 function Box({ size, position, color = SHELL.wall, glass = false, cutHeight = Infinity }: {
   size: [number, number, number]; position: [number, number, number]; color?: string; glass?: boolean; cutHeight?: number
 }) {
+  const walking = useWalkthroughLook()
   const range = clipVerticalRange(position[1] - size[1] / 2, position[1] + size[1] / 2, cutHeight)
   if (!range) return null
-  return <mesh castShadow receiveShadow position={[position[0], (range.bottom + range.top) / 2, position[2]]}>
+  return <mesh castShadow={!(walking && glass)} receiveShadow position={[position[0], (range.bottom + range.top) / 2, position[2]]}>
     <boxGeometry args={[size[0], range.top - range.bottom, size[2]]} />
-    <meshToonMaterial color={color} gradientMap={toonGradientMap()} transparent={glass} opacity={glass ? 0.35 : 1} depthWrite={!glass} />
-    {!glass && <Edges threshold={20} lineWidth={1} color={PALETTE.ink} />}
+    {walking
+      ? <meshStandardMaterial color={color} roughness={glass ? 0.1 : 0.42} transparent={glass} opacity={glass ? 0.14 : 1} depthWrite={!glass} />
+      : <meshToonMaterial color={color} gradientMap={toonGradientMap()} transparent={glass} opacity={glass ? 0.35 : 1} depthWrite={!glass} />}
+    {!walking && !glass && <Edges threshold={20} lineWidth={1} color={PALETTE.ink} />}
   </mesh>
 }
 
@@ -33,6 +37,7 @@ function prismGeometry(polygon: PlanPoint[], bottom: number, height: number): TH
 }
 
 function PolygonSolid({ polygon, bottom, height, color = SHELL.wall, wall = false, finish }: { polygon: PlanPoint[]; bottom: number; height: number; color?: string; wall?: boolean; finish?: FinishSurface }) {
+  const walking = useWalkthroughLook()
   const home = useStore(s => s.home), finishKey = JSON.stringify(finish)
   const geometry = useMemo(() => {
     const result = prismGeometry(polygon, bottom, height)
@@ -42,8 +47,10 @@ function PolygonSolid({ polygon, bottom, height, color = SHELL.wall, wall = fals
   }, [polygon, bottom, height, wall, home, finishKey])
   useEffect(() => () => geometry.dispose(), [geometry])
   return <mesh castShadow receiveShadow geometry={geometry}>
-    {wall ? <FinishMaterials geometry={geometry} color={color} /> : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
-    <Edges threshold={20} lineWidth={1} color={PALETTE.ink} />
+    {wall ? <FinishMaterials geometry={geometry} color={color} />
+      : walking ? <meshStandardMaterial color={color} roughness={0.72} />
+      : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
+    {!walking && <Edges threshold={20} lineWidth={1} color={PALETTE.ink} />}
   </mesh>
 }
 
@@ -67,6 +74,7 @@ function floorGeometry(pieces: PlanPoint[][], boundaries: [PlanPoint, PlanPoint]
 }
 
 function Floor({ pieces, thickness, levelId }: { pieces: PlanPoint[][]; thickness: number; levelId?: string }) {
+  const walking = useWalkthroughLook()
   const floorColor = useStore(s => s.floorColor)
   const home = useStore(s => s.home)
   const boundaries = useMemo(() => polygonBoundarySegments(pieces), [pieces])
@@ -81,7 +89,7 @@ function Floor({ pieces, thickness, levelId }: { pieces: PlanPoint[][]; thicknes
       <FinishMaterials geometry={geometry} color={floorColor} floor side={THREE.DoubleSide} />
     </mesh>
     {/* Draw only exposed boundaries: triangulation must not add fictitious floor seams. */}
-    {boundaries.map(([a, b], i) => <Line key={i} points={[[a[0], 0.003, a[1]], [b[0], 0.003, b[1]]]} color={PALETTE.ink} lineWidth={1} />)}
+    {!walking && boundaries.map(([a, b], i) => <Line key={i} points={[[a[0], 0.003, a[1]], [b[0], 0.003, b[1]]]} color={PALETTE.ink} lineWidth={1} />)}
   </group>
 }
 
