@@ -7,6 +7,7 @@ import PlanMinimap from './PlanMinimap'
 import Toasts from './Toasts'
 import Modals from './Modals'
 import LoadingVeil from './LoadingVeil'
+import HardscapeEditor from './HardscapeEditor'
 
 /**
  * Full UI overlay: fixed sidebar + absolutely positioned chrome over the
@@ -18,6 +19,7 @@ import LoadingVeil from './LoadingVeil'
  */
 export default function AppUI() {
   const collapsed = useUI((s) => s.collapsed)
+  const hardscape = useUI(s => s.hardscape)
   const toggleCollapsed = useUI((s) => s.toggleCollapsed)
 
   // let the (integrator-owned) canvas container track the sidebar
@@ -28,22 +30,26 @@ export default function AppUI() {
 
   return (
     <>
-      <Sidebar />
-      {/* edge tab: rides the sidebar's right edge, vertically centered */}
-      <button
-        type="button"
-        className={`edge-toggle${collapsed ? ' collapsed' : ''}`}
-        title={collapsed ? '展开侧栏 Expand sidebar' : '收起侧栏 Collapse sidebar'}
-        onClick={() => toggleCollapsed()}
-      >
-        <svg width="10" height="14" viewBox="0 0 10 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M6.5 2.5 L2 7 L6.5 11.5" />
-        </svg>
-      </button>
-      <div className={`ui-overlay${collapsed ? ' collapsed' : ''}`}>
+      <div hidden={!!hardscape}>
+        <Sidebar />
+        {/* edge tab: rides the sidebar's right edge, vertically centered */}
+        <button
+          type="button"
+          className={`edge-toggle${collapsed ? ' collapsed' : ''}`}
+          title={collapsed ? '展开侧栏 Expand sidebar' : '收起侧栏 Collapse sidebar'}
+          onClick={() => toggleCollapsed()}
+        >
+          <svg width="10" height="14" viewBox="0 0 10 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6.5 2.5 L2 7 L6.5 11.5" />
+          </svg>
+        </button>
+      </div>
+      <div className={`ui-overlay${collapsed ? ' collapsed' : ''}${hardscape ? ' hardscape-workspace' : ''}`}>
         <TopBar />
-        <StatusBar />
-        <PlanMinimap />
+        {hardscape ? <HardscapeEditor view={hardscape} /> : <>
+          <StatusBar />
+          <PlanMinimap />
+        </>}
       </div>
       <Toasts />
       <Modals />

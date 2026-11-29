@@ -72,6 +72,24 @@ test('shared models: all signed-in accounts read; only publisher deletes; privat
   } finally { a.close(); b.close(); await service.close() }
 })
 
+test('shared model categories filter before pagination and combine with name search', async () => {
+  const service = await cloudModelService(), { a, user } = await account(service, 'models-filter@example.com')
+  try {
+    const asset = JSON.parse(modelPackage())
+    async function publish(name, category) {
+      const json = JSON.stringify({ ...asset, def: { ...asset.def, name, type: category } })
+      return a.models.publish({ userId: user.id, id: randomUUID(), json, thumbnail })
+    }
+    const cabinet = await publish('胡桃木柜', 'STORAGE')
+    for (let i = 0; i < 12; i++) await publish(`胡桃木椅 ${i + 1}`, 'SEATING')
+    const list = filters => a.models.list({ userId: user.id, ...filters })
+    assert.deepEqual((await list({ page: 1, category: '' })).map(m => m.id), [cabinet.id])
+    assert.deepEqual((await list({ category: 'STORAGE', search: '胡桃木' })).map(m => m.id), [cabinet.id])
+    assert.deepEqual(await list({ category: 'STORAGE', search: '椅' }), [])
+    await assert.rejects(list({ category: 'unknown' }))
+  } finally { a.close(); await service.close() }
+})
+
 test('desktop cloud-model proxy requires window cookie and same origin, returns model data without session tokens', async () => {
   const service = await cloudModelService(), nativeFetch = globalThis.fetch
   globalThis.fetch = (url, init) => String(url).startsWith(config.url) ? service.fetch(url, init) : nativeFetch(url, init)

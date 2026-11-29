@@ -41,6 +41,7 @@ import { validateRoomFinishes, finishColors, isWallSurface, type WallSurface, ty
 import { WALL_T } from '../gen/walls'
 import { supportsLampLight, validLampLight } from '../models/lampLight'
 import { currentDesigns, designScene, type DesignVariant } from './designs'
+import { hasRouteLevel, sameUtilityRoutePoint, validUtilityRoutes, type UtilityRoute, type UtilityRouteKind } from './utilityRoutes'
 import { migrateUploadWallMount, validUploadWallMount, type UploadWallMount } from '../models/registry'
 import { validFurnitureDimensions } from '../models/registry'
 
@@ -69,6 +70,7 @@ export interface StructureSettings {
  * (activeRoomId falls back to rooms[0] on rehydrate).
  */
 export interface CompleteProjectState extends StructureSettings {
+  utilityRoutes?: UtilityRoute[]
   designs?: DesignVariant[]
   activeDesignId?: string | null
   roomFinishes?: RoomFinishes
@@ -86,6 +88,10 @@ export interface CompleteProjectState extends StructureSettings {
 }
 
 export interface HGState extends StructureSettings {
+  utilityRoutes: UtilityRoute[]
+  addUtilityRoute: (kind: UtilityRouteKind, levelId: string, points: UtilityRoute['points']) => string | null
+  updateUtilityRoute: (id: string, points: UtilityRoute['points']) => boolean
+  removeUtilityRoute: (id: string) => void
   designs: DesignVariant[]
   activeDesignId: string | null
   duplicateDesign: () => void
@@ -366,6 +372,7 @@ const init = initialLayoutState()
 
 /** Persisted slice (partialize result). */
 type Persisted = {
+  utilityRoutes?: UtilityRoute[]
   wallMaterial: WallSurface
   designs?: DesignVariant[]
   activeDesignId?: string | null
@@ -393,7 +400,7 @@ type Persisted = {
 
 const EDIT_KEYS = [
   'designs', 'activeDesignId',
-  'roomFinishes', 'wallMaterial',
+  'roomFinishes', 'wallMaterial', 'utilityRoutes',
   'home', 'seed', 'furniture', 'extras', 'wallHeight', 'wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'ceilingTexture', 'cutawayWalls',
   'floorSlab', 'windows', 'doorLeaves', 'showFurniture', 'planImageUrl', 'planImageKey',
 ] as const
@@ -427,6 +434,7 @@ export const useStore = create<HGState>()(
         // Replacing a project starts a new comparison set; ordinary structure edits stay in this variant.
         if (patch.home && 'planImageKey' in patch && patch.designs === undefined) {
           patch.designs = []; patch.activeDesignId = null
+          patch.utilityRoutes ??= []
         }
         const nextHome = patch.home ?? before.home
         if (patch.home && !patch.roomFinishes) {
@@ -485,6 +493,27 @@ export const useStore = create<HGState>()(
         persistPlanImage(before, get())
       }
       return {
+        utilityRoutes: [],
+        addUtilityRoute: (kind, levelId, points) => {
+          const route = { id: uid(), kind, levelId, points }
+          const s = get()
+          if (!validUtilityRoutes([route], s.home)) return null
+          set({ utilityRoutes: [...s.utilityRoutes, { ...route, points: points.map(p => [...p]) }] })
+          return route.id
+        },
+        updateUtilityRoute: (id, points) => {
+          const { home, utilityRoutes } = get()
+          const current = utilityRoutes.find(route => route.id === id)
+          if (!current || !validUtilityRoutes([{ ...current, points }], home)) return false
+          if (current.points.length === points.length && points.every((p, i) => sameUtilityRoutePoint(p, current.points[i]))) return true
+          const updated: UtilityRoute = { ...current, points: points.map(p => [...p]) }
+          return set({ utilityRoutes: utilityRoutes.map(route => route === current ? updated : route) })
+        },
+        removeUtilityRoute: (id) => {
+          const routes = get().utilityRoutes
+          const kept = routes.filter(route => route.id !== id)
+          if (kept.length !== routes.length) set({ utilityRoutes: kept })
+        },
         designs: [],
         activeDesignId: null,
         duplicateDesign: () => {
@@ -587,12 +616,14 @@ export const useStore = create<HGState>()(
         restoreCompleteProject: (project) => {
           validateRoomFinishes(project.roomFinishes ?? {}, project.home)
           if (project.home.architecture) validateArchitecture(project.home.architecture)
+          if (project.utilityRoutes !== undefined && !validUtilityRoutes(project.utilityRoutes, project.home)) throw new Error('水电线路数据无效')
           const before = get()
           history.end()
           project.uploads.forEach(registerUpload)
           const uploads = [...before.uploads.filter((u) => !project.uploads.some((next) => next.id === u.id)), ...project.uploads]
           set({
             ...project,
+            utilityRoutes: project.utilityRoutes ?? [],
             designs: project.designs ?? [],
             activeDesignId: project.activeDesignId ?? null,
             wallTexture: project.wallTexture ?? null,
@@ -639,7 +670,10 @@ export const useStore = create<HGState>()(
             return architecturalFurnitureFits(home, next) ? [next] : []
           })
           const removed = s.furniture.length - furniture.length
-          set({ home, furniture, activeRoomId: home.rooms.some(room => room.id === s.activeRoomId) ? s.activeRoomId : home.rooms[0].id,
+          const utilityRoutes = s.utilityRoutes.filter(route => hasRouteLevel(home, route.levelId))
+          set({ home, furniture, utilityRoutes: factor === 1 ? utilityRoutes : utilityRoutes.map(route => ({
+            ...route, points: route.points.map(([x, z, ...height]) => [x * factor, z * factor, ...height]),
+          })), activeRoomId: home.rooms.some(room => room.id === s.activeRoomId) ? s.activeRoomId : home.rooms[0].id,
             selectedOpeningId: null,
             structureNotice: removed ? `结构调整移除了 ${removed} 件无合法位置的家具 Removed furniture outside usable floor: ${removed}` : null })
         },
@@ -948,6 +982,7 @@ export const useStore = create<HGState>()(
               wallMaterial: s.wallMaterial,
               wallColor: s.wallColor,
               roomFinishes: finishColors(s.roomFinishes),
+              utilityRoutes: s.utilityRoutes,
               floorColor: s.floorColor,
               wallHeight: s.wallHeight,
               home: s.home,
@@ -1098,9 +1133,11 @@ export const useStore = create<HGState>()(
           }
           if (p.wallHeight !== undefined && (!Number.isFinite(p.wallHeight) || p.wallHeight <= 0)) return '墙高无效 Invalid wall height'
           const wallHeight = p.wallHeight ?? get().wallHeight
+          if (p.utilityRoutes !== undefined && !validUtilityRoutes(p.utilityRoutes, home)) return '水电线路数据无效 Invalid utility routes'
           try { resolveWallFurniture(home, furniture, wallHeight) } catch (error) { return String(error) }
           set({
             wallHeight,
+            utilityRoutes: p.utilityRoutes ?? [],
             seed: typeof p.seed === 'string' && p.seed.trim() ? p.seed.trim().toUpperCase() : randomSeed(),
             extras: Number.isFinite(p.extras) ? Math.max(0, Math.min(100, Math.round(p.extras))) : 50,
             wallMaterial: p.wallMaterial ?? 'toon',
@@ -1466,6 +1503,7 @@ export const useStore = create<HGState>()(
       name: 'openhome3d',
       version: 2,
       partialize: (s): Persisted => ({
+        utilityRoutes: s.utilityRoutes,
         designs: currentDesigns(s),
         activeDesignId: s.activeDesignId,
         wallTexture: s.wallTexture,
@@ -1498,6 +1536,10 @@ export const useStore = create<HGState>()(
       },
       onRehydrateStorage: () => (state) => {
         if (state) {
+          if (!validUtilityRoutes(state.utilityRoutes, state.home)) state.utilityRoutes = []
+          for (const design of state.designs) {
+            if (!validUtilityRoutes(design.scene.utilityRoutes, design.scene.home)) design.scene.utilityRoutes = []
+          }
           try { validateRoomFinishes(state.roomFinishes ?? {}, state.home) } catch { state.roomFinishes = {} }
           state.roomFinishes ??= {}
         }

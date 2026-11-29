@@ -87,6 +87,29 @@ try {
         const node = await page.evaluateHandle(({ text, root }) => [...document.querySelectorAll(root)].find(n => n.textContent.includes(text)), { text, root })
         assert.ok(node.asElement(), text); await node.asElement().click(); await node.dispose()
       }
+      const checkCategoryFilter = async () => {
+        const cabinet = crypto.randomUUID()
+        await service.sql(`insert into public.home3d_models(id,owner_id,name,category,thumbnail,object_path,byte_size,review_status)
+          select $1::uuid,owner_id,'窄柜','STORAGE',thumbnail,owner_id||'/'||$1::text||'.json',byte_size,'published'
+          from public.home3d_models where id=$2`, [cabinet, published.id])
+        const category = 'select[aria-label="云端模型分类"]', search = 'input[aria-label="搜索云端模型"]'
+        const expectCards = names => page.waitForFunction(expected => {
+          const cards = [...document.querySelectorAll('.shared-model-card strong')].map(n => n.textContent).sort()
+          return document.querySelector('select[aria-label="云端模型分类"]:enabled') && JSON.stringify(cards) === JSON.stringify(expected)
+        }, {}, names.sort())
+        assert.equal(await page.$eval(category, el => el.value), '')
+        await page.select(category, 'SEATING'); await expectCards(['chair'])
+        if (mode === 'development') await page.screenshot({ path: join(output, 'category-filter.png') })
+        await page.select(category, 'STORAGE'); await expectCards(['窄柜'])
+        await page.type(search, 'chair'); await click('搜索 / 刷新'); await expectCards([])
+        assert.ok(await page.$eval('.cloud-shared-models', el => el.textContent.includes('没有找到模型')))
+        await page.select(category, ''); await expectCards(['chair'])
+        assert.equal(await page.$eval(search, el => el.value), 'chair')
+        await page.click(search, { clickCount: 3 }); await page.keyboard.press('Backspace')
+        await click('搜索 / 刷新'); await expectCards(['chair', '窄柜'])
+        await service.sql('delete from public.home3d_models where id=$1', [cabinet])
+        await click('搜索 / 刷新'); await expectCards(['chair'])
+      }
       const uploadWithCloud = async file => {
         await click('上传模型 Upload model')
         const input = await page.$('input[accept=".glb,.gltf,.obj,.dae,.stl,.ply"]')
@@ -135,6 +158,7 @@ try {
         await page.waitForSelector('.shared-model-card')
         published = (await account.models.list({ userId: user.id }))[0]
         assert.ok(published)
+        await checkCategoryFilter()
         await page.screenshot({ path: join(output, 'publisher.png') })
         await click('关闭 Close', 'dialog button')
         await uploadWithCloud('public/models/kenney/chairCushion.glb')
@@ -152,6 +176,7 @@ try {
         assert.ok(await page.$eval('.cloud-shared-models', node => node.getBoundingClientRect().height) < expandedHeight)
         await page.click('.cloud-shared-models > summary')
         await page.waitForSelector('.shared-model-card', { visible: true })
+        await checkCategoryFilter()
         assert.equal(await page.$$eval('.shared-model-card button', nodes => nodes.some(n => n.textContent.includes('删除'))), false)
         await click('添加到本机模型库', '.shared-model-card button')
         await page.waitForSelector('dialog[open]', { hidden: true })

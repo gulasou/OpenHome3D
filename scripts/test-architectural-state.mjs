@@ -78,6 +78,74 @@ try {
     }
   }
   const draftHome = architectureToHome(plan)
+  {
+    s().importHome(draftHome, undefined, [])
+    const { utilityFloorBend } = await vite.ssrLoadModule('/src/state/utilityRoutes.ts')
+    const floor = [1, 0], wall = [2, 1, 1.2]
+    assert.deepEqual(utilityFloorBend(floor, wall), [2, 1])
+    assert.deepEqual(utilityFloorBend(wall, floor), [2, 1])
+    assert.equal(utilityFloorBend([2, 1], wall), undefined)
+    assert.equal(utilityFloorBend([0, 1, 1.2], wall), undefined)
+    assert.equal(utilityFloorBend([2, 1], floor), undefined)
+    assert.equal(utilityFloorBend(undefined, wall), undefined)
+    const points = [[1, 1], [2, 1], [2, 2]]
+    assert.ok(s().addUtilityRoute('water', 'ground', points))
+    points[0][0] = 5
+    assert.equal(s().utilityRoutes[0].points[0][0], 1, 'finished route owns its vertices')
+    assert.equal(s().addUtilityRoute('water', 'base', points), null, 'routes belong to an existing floor')
+    assert.equal(s().addUtilityRoute('water', 'ground', [[1, 1], [1, 1]]), null)
+    assert.equal(s().addUtilityRoute('water', 'ground', [[1, 1], [1, 1, 0]]), null)
+    for (const height of [-1, null, NaN, Infinity]) {
+      assert.equal(s().addUtilityRoute('water', 'ground', [[0, 0], [1, 1, height]]), null)
+    }
+    s().duplicateDesign()
+    const [original, copy] = s().designs
+    const electric = s().addUtilityRoute('electric', 'upper', [[1, 2], [1, 2, .5], [2, 2, .5]])
+    assert.ok(electric)
+    const editPoints = [[1, 2], [1, 2, 1.2], [2, 2, 1.2]]
+    assert.ok(s().updateUtilityRoute(electric, editPoints))
+    editPoints[1][2] = 99
+    assert.deepEqual(s().utilityRoutes[1].points, [[1, 2], [1, 2, 1.2], [2, 2, 1.2]], 'height-only edits survive a change to the draft')
+    const routes = s().utilityRoutes
+    assert.ok(s().updateUtilityRoute(electric, [[1, 2, 0], [1, 2, 1.2], [2, 2, 1.2]]))
+    assert.equal(s().utilityRoutes, routes, 'zero and omitted height denote the same floor point')
+    s().removeUtilityRoute(electric); s().undo()
+    assert.deepEqual(s().utilityRoutes, routes)
+    s().redo(); assert.equal(s().utilityRoutes.length, 1)
+    s().undo()
+    assert.deepEqual(JSON.parse(storage.get('openhome3d')).state.utilityRoutes, routes)
+    s().setArchitecture(calibrateArchitecture(plan, .02))
+    assert.deepEqual(s().utilityRoutes[1].points, [[2, 4], [2, 4, 1.2], [4, 4, 1.2]], 'plan calibration scales only horizontal coordinates')
+    s().undo()
+    s().setArchitecture({ ...plan, levels: plan.levels.slice(0, 1), spaces: plan.spaces.filter(space => space.levelId === 'ground') })
+    assert.deepEqual(s().utilityRoutes, routes.slice(0, 1), 'removing a floor prunes only its lines')
+    s().undo()
+    const packageJson = await codec.exportCompleteProject()
+    const layout = s().exportProject()
+    s().newRoom(); assert.deepEqual(s().utilityRoutes, [])
+    assert.ok(s().addUtilityRoute('water', 'base', [[0, 0], [0, 1]]))
+    assert.equal(s().importProject(layout), null)
+    assert.deepEqual(s().utilityRoutes, routes)
+    const oldLayout = JSON.parse(layout); delete oldLayout.utilityRoutes
+    assert.equal(s().importProject(JSON.stringify(oldLayout)), null)
+    assert.deepEqual(s().utilityRoutes, [])
+    await codec.importCompleteProject(packageJson)
+    assert.equal(s().activeDesignId, copy.id)
+    assert.deepEqual(s().utilityRoutes, routes)
+    s().selectDesign(original.id); assert.deepEqual(s().utilityRoutes, routes.slice(0, 1))
+    const broken = JSON.parse(packageJson), before = s().exportProject(), writes = idb.writeCount()
+    broken.designs.items[0].scene.utilityRoutes[0].levelId = 'missing'
+    await assert.rejects(codec.importCompleteProject(JSON.stringify(broken)), /utility routes/)
+    assert.equal(s().exportProject(), before)
+    assert.equal(idb.writeCount(), writes)
+    assert.match(s().importProject(JSON.stringify({ ...oldLayout, utilityRoutes: [routes[0], routes[0]] })), /水电线路/)
+    const oldPackage = JSON.parse(packageJson)
+    delete oldPackage.scene.utilityRoutes
+    for (const design of oldPackage.designs.items) delete design.scene.utilityRoutes
+    await codec.importCompleteProject(JSON.stringify(oldPackage))
+    s().selectDesign(original.id)
+    assert.deepEqual(s().utilityRoutes, [], 'older project variants open with no routes')
+  }
   const repairPlan = { ...structuredClone(plan), furniture: [], openings: [],
     spaces: [{ ...plan.spaces[0], polygon: [[0,0],[2,0],[2,4],[0,4]] }, plan.spaces[1]],
     walls: [{ ...plan.walls[0], start: [2.22,0], end: [2.22,4] }] }

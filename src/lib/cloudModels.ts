@@ -86,11 +86,13 @@ export function createCloudModels(client: SupabaseClient) {
     return row(result.data)
   }
   return {
-    async list({ userId, page = 0, search = '' }: { userId: string; page?: number; search?: string }) {
+    async list({ userId, page = 0, search = '', category = '' }: { userId: string; page?: number; search?: string; category?: string }) {
       await user(userId)
       requireValue(Number.isSafeInteger(page) && page >= 0 && page < 100_000 && typeof search === 'string' && search.length <= 100)
+      requireValue(category === '' || TYPES.includes(category), '云端模型分类无效')
       let query = client.from('home3d_models').select('*').order('created_at', { ascending: false }).order('id')
         .or('review_status.eq.published,owner_id.eq.' + userId)
+      if (category) query = query.eq('category', category)
       if (search.trim()) query = query.ilike('name', `%${search.trim().replace(/[%_\\]/g, '\\$&')}%`)
       const result = await query.range(page * CLOUD_MODEL_PAGE_SIZE, (page + 1) * CLOUD_MODEL_PAGE_SIZE - 1)
       check(result.error); await user(userId)

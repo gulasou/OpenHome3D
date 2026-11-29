@@ -46,7 +46,7 @@ function PolygonSolid({ polygon, bottom, height, color = SHELL.wall, wall = fals
     return result
   }, [polygon, bottom, height, wall, home, finishKey])
   useEffect(() => () => geometry.dispose(), [geometry])
-  return <mesh castShadow receiveShadow geometry={geometry}>
+  return <mesh castShadow receiveShadow geometry={geometry} userData={{ routeSurface: wall ? 'wall' : undefined }}>
     {wall ? <FinishMaterials geometry={geometry} color={color} />
       : walking ? <meshStandardMaterial color={color} roughness={0.72} />
       : <meshToonMaterial color={color} gradientMap={toonGradientMap()} />}
@@ -85,7 +85,7 @@ function Floor({ pieces, thickness, levelId }: { pieces: PlanPoint[][]; thicknes
   }, [pieces, boundaries, thickness, home, levelId])
   useEffect(() => () => geometry.dispose(), [geometry])
   return <group>
-    <mesh geometry={geometry} castShadow receiveShadow>
+    <mesh geometry={geometry} castShadow receiveShadow userData={{ routeSurface: levelId ? 'floor' : undefined }}>
       <FinishMaterials geometry={geometry} color={floorColor} floor side={THREE.DoubleSide} />
     </mesh>
     {/* Draw only exposed boundaries: triangulation must not add fictitious floor seams. */}

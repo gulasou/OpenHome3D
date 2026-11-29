@@ -46,7 +46,7 @@ export async function cloudModelService() {
           return response(many ? rows : rows[0].result)
         }
         const values = [], conditions = []
-        const filterKeys = table === 'home3d_textures' ? ['id','name','surface','owner_id','review_status'] : ['id','name']
+        const filterKeys = table === 'home3d_textures' ? ['id','name','surface','owner_id','review_status'] : ['id','name','category']
         for (const key of filterKeys) {
           const expression = url.searchParams.get(key)
           if (expression) {

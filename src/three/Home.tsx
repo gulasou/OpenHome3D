@@ -53,7 +53,7 @@ function WallMesh({
     [source, home, floor, x, y, z, finishKey])
   useEffect(() => () => finished?.dispose(), [finished])
   return (
-    <mesh castShadow receiveShadow geometry={finished ?? source} position={position}>
+    <mesh castShadow receiveShadow geometry={finished ?? source} position={position} userData={{ routeSurface: floor ? 'floor' : wall ? 'wall' : undefined }}>
       {finished ? <FinishMaterials geometry={finished} color={color} floor={floor} />
         : wall || floor ? <WallMaterial color={color} floor={floor} />
         : walking ? <meshStandardMaterial color={color} roughness={0.42} />

@@ -8,7 +8,10 @@ import { useUI } from './uiStore'
 import { getThumbnail } from '../lib/thumbnails'
 import type { ModelDef } from '../models/registry'
 import { GhostButton, PrimaryButton, useInView } from './components'
+import { TYPE_LABELS } from './labels'
 import PlanDialog from './PlanDialog'
+
+const allModelsFilter = { search: '', category: '' }
 
 function LocalModelCard({ model, disabled, onPublish }: { model: ModelDef; disabled: boolean; onPublish: () => void }) {
   const { ref, inView } = useInView<HTMLDivElement>()
@@ -36,6 +39,7 @@ export default function CloudModels({ onDownloaded }: { onDownloaded: () => void
   const [owner, setOwner] = useState('')
   const [items, setItems] = useState<CloudModel[]>([])
   const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState(allModelsFilter)
   const [page, setPage] = useState(0)
   const [deleting, setDeleting] = useState<CloudModel | null>(null)
   const locked = useRef(false)
@@ -54,17 +58,18 @@ export default function CloudModels({ onDownloaded }: { onDownloaded: () => void
     if (owner && owner !== status.user.id) throw new Error('登录账号已变化，请关闭后重新打开模型库')
     return status.user.id
   }
-  const load = async (id: string, nextPage: number, query = search) => {
-    const models = await cloudModelRequest('list', { userId: id, page: nextPage, search: query })
-    setItems(models); setPage(nextPage)
+  const load = async (id: string, nextPage: number, nextFilters = filters) => {
+    const models = await cloudModelRequest('list', { userId: id, page: nextPage, ...nextFilters })
+    setItems(models); setPage(nextPage); setFilters(nextFilters)
   }
+  const applyFilters = (category: string) => run(async () => load(await account(), 0, { search, category }))
   const show = () => {
-    setOpen(true); setOwner(''); setItems([]); setSearch(''); setPage(0); setDeleting(null); draft.current = null
+    setOpen(true); setOwner(''); setItems([]); setSearch(''); setFilters(allModelsFilter); setPage(0); setDeleting(null); draft.current = null
     void run(async () => {
       const status = await authStatus()
       if (!status.available) throw new Error(status.error || '无法连接账号服务')
       if (status.provider !== 'cloud' || !status.user) throw new Error('请先在侧栏“邮箱登录 / 注册”登录，再打开云端模型库')
-      setOwner(status.user.id); await load(status.user.id, 0, '')
+      setOwner(status.user.id); await load(status.user.id, 0, allModelsFilter)
     })
   }
   const dismiss = () => { if (!locked.current) { setOpen(false); draft.current = null } }
@@ -114,10 +119,14 @@ export default function CloudModels({ onDownloaded }: { onDownloaded: () => void
         </details>
         <details className="cloud-shared-models" open>
           <summary>云端共享 Shared models</summary>
-          <div className="btn-row">
+          <form className="btn-row cloud-model-filters" onSubmit={e => { e.preventDefault(); if (owner) void applyFilters(filters.category) }}>
+            <select className="input" aria-label="云端模型分类" value={filters.category} disabled={busy || !owner} onChange={e => void applyFilters(e.target.value)}>
+              <option value="">全部分类 All</option>
+              {Object.entries(TYPE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
             <input className="input" aria-label="搜索云端模型" placeholder="搜索云端模型" maxLength={100} disabled={busy} value={search} onChange={e => setSearch(e.target.value)} />
-            <GhostButton disabled={busy || !owner} onClick={() => void run(async () => load(await account(), 0))}>搜索 / 刷新</GhostButton>
-          </div>
+            <GhostButton type="submit" disabled={busy || !owner}>搜索 / 刷新</GhostButton>
+          </form>
           <div className="cloud-model-grid">{items.map(model => <article className="cloud-model-card shared-model-card" key={model.id}>
             <img src={model.thumbnail} alt={model.name} width={160} height={160} />
             <strong>{model.name}</strong>

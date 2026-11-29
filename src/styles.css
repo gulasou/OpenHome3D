@@ -826,6 +826,43 @@ textarea.input:focus,
   background: var(--yellow);
 }
 
+.hardscape-toggle { font-size: 11px; }
+.app[data-hardscape] {
+  display: grid;
+  grid-template: 'bar bar' auto 'tools scene' minmax(0, 1fr) / clamp(216px, 20vw, 276px) minmax(0, 1fr);
+}
+.app[data-hardscape] .app-canvas {
+  grid-area: scene;
+  position: relative;
+  inset: auto;
+  min-width: 0;
+  min-height: 0;
+  transition: none;
+}
+.app[data-hardscape="plan"] .app-canvas { visibility: hidden; }
+.ui-overlay.hardscape-workspace {
+  display: contents;
+  pointer-events: auto;
+}
+.hardscape-workspace .topbar {
+  grid-area: bar;
+  position: static;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--ink);
+  background: var(--panel);
+}
+.hardscape-workspace .cam-bar { padding: 0; border: 0; box-shadow: none; }
+.hardscape-project { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.hardscape-project span { color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hardscape-project strong { white-space: nowrap; font-size: 15px; }
+@media (max-width: 1200px) {
+  .topbar .tb-right { min-width: 0; }
+  .topbar .cam-bar { flex-wrap: wrap; }
+}
+
 .cam-sep {
   width: 1px;
   height: 18px;
@@ -2054,3 +2091,6 @@ textarea.input:focus,
 .cloud-model-card img { width: 100%; height: 160px; object-fit: contain; }
 .cloud-model-thumbnail { height: 160px; }
 .cloud-local-models > summary, .cloud-shared-models > summary { cursor: pointer; font-weight: 700; padding: 12px 0; }
+.cloud-model-filters select { flex: 0 1 10em; }
+.cloud-model-filters input { flex: 1 1 12em; min-width: 0; }
+.cloud-model-filters .btn { flex: 0 1 auto; padding-inline: 12px; }

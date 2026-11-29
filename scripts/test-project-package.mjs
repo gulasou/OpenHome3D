@@ -6,6 +6,14 @@ import { join } from 'node:path'
 import { appUrl, launchBrowser, preparePage } from './lib/browser.mjs'
 
 const dir = await mkdtemp(join(tmpdir(), 'home3d-project-'))
+async function downloaded(extension) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const name = (await readdir(dir)).find(name => name.endsWith(extension))
+    if (name) return join(dir, name)
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  assert.fail(`No ${extension} download`)
+}
 const browser = await launchBrowser()
 try {
   const source = await browser.newPage()
@@ -46,26 +54,30 @@ try {
     s().setStructure({ wallHeight: 3.25, wallColor: '#6fa8dc', windows: false, cutawayWalls: false, floorSlab: false, doorLeaves: false, showFurniture: true })
     s().setProjection('perspective')
     s().setMoveGrid(0.1)
-    return { image, bytes: blob.size, home: s().home, count: s().furniture.length, item: s().furniture.find(f => f.id === id), seed: s().seed }
+    const water = s().addUtilityRoute('water', 'base', [[0,0], [0,1.25], [1,1.25]])
+    s().duplicateDesign()
+    const electric = s().addUtilityRoute('electric', 'base', [[-1,0], [-1,0,1.35], [-1,-.5,1.35]])
+    return { water, electric, routes: s().utilityRoutes, image, bytes: blob.size, home: s().home, count: s().furniture.length, item: s().furniture.find(f => f.id === id), seed: s().seed }
   })
+  assert.ok(expected.water && expected.electric)
   const cdp = await source.createCDPSession()
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir })
   await source.waitForSelector('.project-files button')
   await source.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent.includes('保存工程')).click())
-  let filename
-  for (let attempt = 0; attempt < 200; attempt++) {
-    filename = (await readdir(dir)).find(name => name.endsWith('.home3d'))
-    if (filename) break
-    await new Promise(resolve => setTimeout(resolve, 50))
-  }
-  assert.ok(filename, 'Save must download a .home3d package')
-  const path = join(dir, filename)
+  const path = await downloaded('.home3d')
   const json = await readFile(path, 'utf8')
   const packed = JSON.parse(json)
   assert.equal(packed.models.length, 1)
   assert.equal(packed.photos.length, 2, 'only referenced photos are included')
   assert.equal(packed.scene.planImageUrl, expected.image)
   assert.equal(packed.scene.wallColor, '#6fa8dc')
+  assert.deepEqual(packed.scene.utilityRoutes, expected.routes)
+  assert.deepEqual(packed.designs.items.map(d => d.scene.utilityRoutes), [expected.routes.slice(0, 1), expected.routes])
+
+  await source.evaluate(() => [...document.querySelectorAll('.project-files button')].find(button => button.textContent.includes('仅布局')).click())
+  await source.click('[data-modal] .btn-primary')
+  const layoutPath = await downloaded('.json')
+  assert.deepEqual(JSON.parse(await readFile(layoutPath, 'utf8')).utilityRoutes, expected.routes)
 
   const targetContext = await browser.createBrowserContext()
   const target = await targetContext.newPage()
@@ -89,6 +101,7 @@ try {
       settings: [s.wallHeight, s.windows, s.cutawayWalls, s.floorSlab, s.doorLeaves, s.projection, s.moveGrid, s.wallColor], canUndo: s.canUndo }
   })
   const restored = await inspect()
+  assert.deepEqual(await target.evaluate(() => window.__store.getState().utilityRoutes), expected.routes)
   assert.deepEqual(restored.home, expected.home)
   assert.equal(restored.count, expected.count)
   assert.equal(restored.bytes, expected.bytes)
@@ -109,6 +122,7 @@ try {
   await target.waitForFunction(() => !!window.__store.getState().planImageUrl)
   assert.equal((await inspect()).image, expected.image, 'restored plan image survives reload')
   assert.equal((await inspect()).settings.at(-1), '#6fa8dc', 'wall colour survives reload')
+  assert.deepEqual(await target.evaluate(() => window.__store.getState().utilityRoutes), expected.routes, 'route geometry survives reload')
 
   // Invalid/missing resources fail before changing state or storing partial assets.
   for (const mutate of [p => p.models = [], p => p.models[0].data = 'data:application/octet-stream;base64,YQ==', p => p.scene.home.openings[0].b = 'missing-room', p => p.scene.wallColor = null, p => p.scene.wallColor = '#xyzxyz']) {
@@ -136,17 +150,27 @@ try {
   assert.deepEqual(targetErrors, [])
   const oldPackage = structuredClone(packed)
   delete oldPackage.scene.wallColor
+  delete oldPackage.scene.utilityRoutes
+  for (const design of oldPackage.designs.items) delete design.scene.utilityRoutes
   await target.evaluate(async data => (await import('/src/lib/projectPackage.ts')).importCompleteProject(JSON.stringify(data)), oldPackage)
   assert.equal(await target.evaluate(() => window.__store.getState().wallColor), '#FFF3DC', 'older packages retain the original wall colour')
+  assert.deepEqual(await target.evaluate(() => window.__store.getState().utilityRoutes), [], 'old packages clear existing routes')
+  await (await target.$('.project-files input[type="file"]')).uploadFile(layoutPath)
+  await target.waitForSelector('[data-modal] .btn-primary')
+  await target.click('[data-modal] .btn-primary')
+  await target.waitForSelector('[data-modal]', { hidden: true })
+  assert.deepEqual(await target.evaluate(() => window.__store.getState().utilityRoutes), expected.routes, 'layout files restore the active design routes')
   // The legacy layout format remains accepted via the same Open flow.
   const legacy = join(dir, 'layout.json')
-  await writeFile(legacy, before)
+  const oldLayout = JSON.parse(before)
+  delete oldLayout.utilityRoutes
+  await writeFile(legacy, JSON.stringify(oldLayout))
   await (await target.$('.project-files input[type="file"]')).uploadFile(legacy)
   await target.waitForSelector('[data-modal] .btn-primary')
   await target.click('[data-modal] .btn-primary')
   await target.waitForSelector('[data-modal]', { hidden: true })
   assert.equal(await target.evaluate(() => window.__store.getState().exportProject()), before)
-  console.log('project-package OK: UI save/open, isolated storage, GLB/photo/plan restore, settings, identity remap, undo/redo/reload, invalid package rollback, legacy import')
+  console.log('project-package OK: UI save/open, isolated storage, GLB/photo/plan restore, utility routes in projects and layouts, settings, identity remap, undo/redo/reload, invalid package rollback, legacy import')
 } finally {
   await browser.close()
   await rm(dir, { recursive: true, force: true })

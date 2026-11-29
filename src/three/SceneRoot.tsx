@@ -17,6 +17,8 @@ import PanoramaCeilings from './PanoramaCeilings'
 import PanoramaAssets from './PanoramaAssets'
 import { WallTextureProvider } from './WallTexture'
 import WallMountEditor from './WallMountEditor'
+import UtilityRoutes from './UtilityRoutes'
+import HardscapeDrawing from './HardscapeDrawing'
 import { useWallMountDraft } from '../state/wallMountDraft'
 import { emitSceneReady, emitZoomPct, setRootState } from './runtime'
 
@@ -73,7 +75,7 @@ function useKeyboardShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       if (e.defaultPrevented || e.isComposing || t?.closest('input, textarea, select, [contenteditable="true"]')) return
-      if (document.querySelector('[data-modal]')) return
+      if (useUI.getState().hardscape || document.querySelector('[data-modal]')) return
       const s = useStore.getState()
       if (useWallMountDraft.getState().target) return
       if (e.key === 'Escape') {
@@ -151,6 +153,7 @@ export default function SceneRoot() {
   const capture = captureLevel !== null
   const levelId=captureLevel ?? architecture?.spaces.find(s=>s.id===activeRoomId)?.levelId??architecture?.levels[0].id
   const showFurniture = useStore((s) => s.showFurniture)
+  const hardscape = useUI(s => s.hardscape)
   const panMode = useUI((s) => s.panMode)
   const planTab = useStore((s) => s.planTab)
   const mounting = useWallMountDraft(s => !!s.target)
@@ -181,7 +184,7 @@ export default function SceneRoot() {
       resize={{ debounce: 75 }}
       onCreated={setRootState}
       onPointerMissed={(e) => {
-        if (useWallMountDraft.getState().target) return
+        if (hardscape || useWallMountDraft.getState().target) return
         const d = downPos.current
         if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return
         useStore.getState().select(null)
@@ -196,8 +199,12 @@ export default function SceneRoot() {
       <PanoramaAssets key={captureLevel ?? 'editor'} active={capture}>
       <group name={capture ? `panorama-level:${captureLevel}` : 'editor-level'}>
       {architecture && levelId ? <ArchitecturalHome plan={architecture} levelId={levelId} capture={capture} walking={walking}/> : <Home capture={capture} walking={walking}/>}
+      {hardscape === '3d' && !capture && <>
+        <UtilityRoutes levelId={levelId ?? 'base'} />
+        <HardscapeDrawing />
+      </>}
       {captureLevel && <PanoramaCeilings levelId={captureLevel}/>}
-      {(capture || showFurniture) &&
+      {(capture || (!hardscape && showFurniture)) &&
         home.rooms.filter(r=>!architecture || architecture.spaces.some(s=>s.id===r.id && s.levelId===levelId)).map((r) => (
           <group key={r.id} position={[r.rect.x, 0, r.rect.z]}>
             {furniture
@@ -219,10 +226,10 @@ export default function SceneRoot() {
       </WallTextureProvider>
       </WallTextureProvider>
       </WalkthroughLook.Provider>
-      <group visible={!capture}>
+      {!hardscape && <group visible={!capture}>
         {planTab === 'home' && !architecture && !mounting && <HomeEditor />}
         {!capture && <WallMountEditor />}
-      </group>
+      </group>}
       {!capture && <Effects />}
       <ZoomProbe />
       <ReadyProbe />

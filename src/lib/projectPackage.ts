@@ -12,6 +12,7 @@ import { architecturalFurnitureFits, canonicalArchitecturalHome } from '../gen/a
 import { resolveWallFurniture } from '../gen/wallMount'
 import { validateRoomFinishes, finishColors, isWallSurface, type RoomFinish, type RoomFinishes } from '../state/roomFinishes'
 import { currentDesigns, designScene, type DesignVariant } from '../state/designs'
+import { validUtilityRoutes } from '../state/utilityRoutes'
 import { validLampLight } from '../models/lampLight'
 
 const FORMAT = 'home3d-cartoon'
@@ -61,7 +62,7 @@ function dataBlob(data: string): Blob {
 }
 
 /** Select file fields explicitly so input JSON cannot overwrite store actions. */
-function sceneFields(s: ProjectPackage['scene']): ProjectPackage['scene'] {
+function sceneFields(s: ProjectPackage['scene']) {
   return {
     home: s.home, seed: s.seed, furniture: s.furniture, extras: s.extras,
     wallHeight: s.wallHeight, cutawayWalls: s.cutawayWalls, floorSlab: s.floorSlab,
@@ -69,6 +70,7 @@ function sceneFields(s: ProjectPackage['scene']): ProjectPackage['scene'] {
     wallColor: s.wallColor ?? SHELL.wall,
     floorColor: s.floorColor ?? SHELL.floor,
     roomFinishes: finishColors(s.roomFinishes ?? {}),
+    utilityRoutes: s.utilityRoutes ?? [],
     windows: s.windows, doorLeaves: s.doorLeaves, showFurniture: s.showFurniture,
     projection: s.projection, moveGrid: s.moveGrid, planImageUrl: s.planImageUrl,
   }
@@ -144,6 +146,7 @@ function parsePackage(p: ProjectPackage): ProjectPackage {
   requireValue(s.planImageUrl === null || imageUrl(s.planImageUrl), 'floor-plan image')
   if (s.home?.architecture !== undefined) s.home = canonicalArchitecturalHome(s.home)
   requireValue(Array.isArray(s.home?.rooms) && s.home.rooms.length && Array.isArray(s.home.openings) && Array.isArray(s.furniture), 'scene collections')
+  requireValue(s.utilityRoutes === undefined || validUtilityRoutes(s.utilityRoutes, s.home), 'utility routes')
   const roomIds = new Set<string>()
   for (const room of s.home.rooms) {
     requireValue(room && text(room.id) && !roomIds.has(room.id) && text(room.name) && ROOM_TYPES.some(type => type.id === room.type), 'room identity/type')

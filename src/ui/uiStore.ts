@@ -25,6 +25,7 @@ interface UIState {
   collapsed: boolean
   /** Pan mode: drag pans the camera instead of orbiting (TopBar toggle; session-only). */
   panMode: boolean
+  hardscape: false | '3d' | 'plan'
   /** Collapsible Section open state, keyed by section title; session-only. */
   sectionOpen: Record<string, boolean>
   toasts: Toast[]
@@ -41,6 +42,7 @@ interface UIState {
   consumeForcedBrand: () => Brand | null
   toggleCollapsed: () => void
   togglePanMode: () => void
+  setHardscape: (view: UIState['hardscape']) => void
   toggleSection: (title: string) => void
   pushToast: (text: string) => void
 }
@@ -53,6 +55,7 @@ export const useUI = create<UIState>()((set, get) => ({
   forcedBrand: null,
   collapsed: false,
   panMode: false,
+  hardscape: false,
   sectionOpen: {},
   toasts: [],
   lighting: { ...DEFAULT_LIGHTING },
@@ -82,6 +85,7 @@ export const useUI = create<UIState>()((set, get) => ({
   toggleCollapsed: () => set((s) => ({ collapsed: !s.collapsed })),
 
   togglePanMode: () => set((s) => ({ panMode: !s.panMode })),
+  setHardscape: (hardscape) => set({ hardscape }),
 
   toggleSection: (title) =>
     set((s) => ({ sectionOpen: { ...s.sectionOpen, [title]: !(s.sectionOpen[title] ?? true) } })),

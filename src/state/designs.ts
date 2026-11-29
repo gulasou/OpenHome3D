@@ -1,6 +1,6 @@
 import type { HGState } from './store'
 
-export const DESIGN_KEYS = ['home', 'seed', 'extras', 'furniture', 'wallHeight', 'wallMaterial', 'wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'ceilingTexture', 'roomFinishes'] as const
+export const DESIGN_KEYS = ['home', 'seed', 'extras', 'furniture', 'wallHeight', 'wallMaterial', 'wallColor', 'floorColor', 'wallTexture', 'floorTexture', 'ceilingTexture', 'roomFinishes', 'utilityRoutes'] as const
 export type DesignScene = Pick<HGState, typeof DESIGN_KEYS[number]>
 export interface DesignVariant { id: string; name: string; scene: DesignScene }
 

@@ -7,6 +7,7 @@ import { Checkbox, IconButton } from './components'
 import EditHistory from './EditHistory'
 import RoomFinishControl from './RoomFinishControl'
 import LightingControl from './LightingControl'
+import { useWallMountDraft } from '../state/wallMountDraft'
 
 const S = {
   fill: 'none',
@@ -149,7 +150,7 @@ const VIEWS: { preset: ViewPreset; title: string; icon: ReactNode }[] = [
   { preset: 'reset', title: '重置视角 Reset view', icon: <ResetIcon /> },
 ]
 
-export default function TopBar() {
+function CameraTools() {
   const aiPhase = useAiTask((s) => s.phase)
   const openModal = useUI((s) => s.openModal)
   const projection = useStore((s) => s.projection)
@@ -157,44 +158,72 @@ export default function TopBar() {
   const panMode = useUI((s) => s.panMode)
   const togglePanMode = useUI((s) => s.togglePanMode)
   return (
+    <>
+      {VIEWS.map((v) => (
+        <IconButton key={v.preset} title={v.title} onClick={() => requestView(v.preset)}>
+          {v.icon}
+        </IconButton>
+      ))}
+      <span className="cam-sep" />
+      <IconButton
+        title={panMode ? '平移模式:拖动=平移(点击切回旋转) Pan mode on' : '旋转模式:拖动=旋转(点击切到平移) Orbit mode on'}
+        className={panMode ? 'active' : undefined}
+        onClick={() => togglePanMode()}
+      >
+        <PanIcon />
+      </IconButton>
+      <span className="cam-sep" />
+      <Checkbox
+        label="轴测 ISO"
+        checked={projection === 'isometric'}
+        onChange={(v) => setProjection(v ? 'isometric' : 'perspective')}
+      />
+      <span className="cam-sep" />
+      <DisplayMenu />
+      <button type="button" className="btn btn-ghost cam-btn" onClick={() => openModal({ kind: 'walk' })}>自由漫游 Walk</button>
+      <button type="button" className="btn btn-ghost cam-btn" onClick={() => openModal({ kind: 'tour' })}>全景漫游 360°</button>
+      <span className="cam-sep" />
+      <button
+        type="button"
+        title="AI 渲染 AI render"
+        className="btn btn-ghost cam-btn ai-btn"
+        onClick={() => openModal({ kind: 'ai' })}
+      >
+        <ImageIcon /> {aiPhase === 'preparing' || aiPhase === 'running' || aiPhase === 'saving' ? '渲染中 Rendering…' : aiPhase === 'done' ? 'AI 已完成 Done' : aiPhase === 'error' ? 'AI 出错 Error' : 'AI 渲染'}
+      </button>
+    </>
+  )
+}
+
+export default function TopBar() {
+  const hardscape = useUI(s => s.hardscape)
+  const setHardscape = useUI(s => s.setHardscape)
+  const designName = useStore(s => s.designs.find(d => d.id === s.activeDesignId)?.name ?? s.seed)
+  return (
     <div className="topbar">
+      {hardscape && <div className="hardscape-project"><strong>{hardscape === '3d' ? '3D 硬装空房' : '硬装平面图'}</strong><span>{designName}</span></div>}
       <div className="tb-right">
-        {/* one merged camera bar: view presets · pan mode · projection · AI render */}
         <div className="cam-bar">
-          <EditHistory />
-          <span className="cam-sep" />
-          {VIEWS.map((v) => (
-            <IconButton key={v.preset} title={v.title} onClick={() => requestView(v.preset)}>
-              {v.icon}
-            </IconButton>
-          ))}
-          <span className="cam-sep" />
-          <IconButton
-            title={panMode ? '平移模式:拖动=平移(点击切回旋转) Pan mode on' : '旋转模式:拖动=旋转(点击切到平移) Orbit mode on'}
-            className={panMode ? 'active' : undefined}
-            onClick={() => togglePanMode()}
-          >
-            <PanIcon />
-          </IconButton>
-          <span className="cam-sep" />
-          <Checkbox
-            label="轴测 ISO"
-            checked={projection === 'isometric'}
-            onChange={(v) => setProjection(v ? 'isometric' : 'perspective')}
-          />
-          <span className="cam-sep" />
-          <DisplayMenu />
-          <button type="button" className="btn btn-ghost cam-btn" onClick={() => openModal({ kind: 'walk' })}>自由漫游 Walk</button>
-          <button type="button" className="btn btn-ghost cam-btn" onClick={() => openModal({ kind: 'tour' })}>全景漫游 360°</button>
-          <span className="cam-sep" />
-          <button
-            type="button"
-            title="AI 渲染 AI render"
-            className="btn btn-ghost cam-btn ai-btn"
-            onClick={() => openModal({ kind: 'ai' })}
-          >
-            <ImageIcon /> {aiPhase === 'preparing' || aiPhase === 'running' || aiPhase === 'saving' ? '渲染中 Rendering…' : aiPhase === 'done' ? 'AI 已完成 Done' : aiPhase === 'error' ? 'AI 出错 Error' : 'AI 渲染'}
+          {hardscape && <button type="button" className="btn btn-ghost cam-btn hs-switch-view"
+            onClick={() => setHardscape(hardscape === '3d' ? 'plan' : '3d')}>
+            {hardscape === '3d' ? '平面布线' : '查看 3D 空房'}
+          </button>}
+          <button type="button" className="btn btn-ghost cam-btn hardscape-toggle"
+            title={hardscape ? '回到带家具的设计场景' : '进入当前户型的 3D 空房布置水管和电线'}
+            onClick={() => { useWallMountDraft.getState().stop(); setHardscape(hardscape ? false : '3d') }}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" {...S}>
+              <path d="M2 12h5V4h7" /><path d="M1.5 10.5v3m12-11v3" />
+            </svg>
+            {hardscape ? '返回家具设计' : '硬装模式'}
           </button>
+          <span className="cam-sep" />
+          <EditHistory />
+          {hardscape === '3d' && <>
+            <span className="cam-sep" />
+            <IconButton title="顶视图 Top view" onClick={() => requestView('top')}><TopIcon /></IconButton>
+            <IconButton title="重置视角 Reset view" onClick={() => requestView('reset')}><ResetIcon /></IconButton>
+          </>}
+          {!hardscape && <><span className="cam-sep" /><CameraTools /></>}
         </div>
       </div>
     </div>
