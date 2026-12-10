@@ -6,7 +6,7 @@ import type { PlanPoint } from '../state/architecture'
 import { homeAABB, homeForRoomLevel } from '../state/home'
 import { useStore } from '../state/store'
 import { useHardscapeDrawing } from '../state/hardscapeDrawing'
-import { sameUtilityRoutePoint, utilityFloorBend, type UtilityRoute, type UtilityRouteKind, type UtilityRoutePoint } from '../state/utilityRoutes'
+import { ROUTE_LABEL_LIMIT, routeLabelPoint, sameUtilityRoutePoint, utilityFloorBend, type UtilityRoute, type UtilityRouteKind, type UtilityRoutePoint } from '../state/utilityRoutes'
 import { GhostButton, PrimaryButton } from './components'
 import './hardscape.css'
 
@@ -84,7 +84,7 @@ export default function HardscapeEditor({ view }: { view: '3d' | 'plan' }) {
   useEffect(() => {
     if (!drawing) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); cancel() }
+      if (event.key === 'Escape' && !document.querySelector('[data-modal]')) { event.preventDefault(); cancel() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -125,8 +125,21 @@ export default function HardscapeEditor({ view }: { view: '3d' | 'plan' }) {
         {!routes.length && <p>本层还没有线路。</p>}
         {routes.map((r, i) => <button key={r.id} type="button" data-route-id={r.id} data-kind={r.kind}
           aria-pressed={r.id === selectedRoute?.id} disabled={drawing} onClick={() => setSelected(r.id)}>
-          <i className="hs-swatch" aria-hidden="true"/><span>{kinds[r.kind]} {i + 1}</span><small>{lengthOf(r.points).toFixed(2)} m</small>
+          <i className="hs-swatch" aria-hidden="true"/><span>{r.label || `${kinds[r.kind]} ${i + 1}`}</span><small>{lengthOf(r.points).toFixed(2)} m</small>
         </button>)}
+        {selectedRoute && !drawing && <label className="hs-field hs-annotation">管线注释
+          <input className="input" key={JSON.stringify([selectedRoute.id, selectedRoute.label])} defaultValue={selectedRoute.label}
+            placeholder={selectedRoute.kind === 'water' ? '例如，厨房冷水管' : '例如，客厅照明回路'} maxLength={ROUTE_LABEL_LIMIT}
+            onBlur={e => {
+              e.currentTarget.value = e.currentTarget.value.trim()
+              useStore.getState().updateUtilityRoute(selectedRoute.id, selectedRoute.points, e.currentTarget.value)
+            }}
+            onKeyDown={e => {
+              if (e.nativeEvent.isComposing) return
+              if (e.key === 'Escape') e.currentTarget.value = selectedRoute.label ?? ''
+              if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur() }
+            }} />
+        </label>}
         {selectedRoute && !drawing && <div className="hs-draft-actions">
           <GhostButton onClick={() => {
             setEditing(selectedRoute); setKind(selectedRoute.kind); setDraft(selectedRoute.points); setCursor(null); setError('')
@@ -163,6 +176,12 @@ export default function HardscapeEditor({ view }: { view: '3d' | 'plan' }) {
             </circle>)}
           {r.id === selectedRoute?.id && r.points.map(([x,z], i) => <circle className="hs-node" key={i} cx={x} cy={z} r={labelSize * .26}/>)}
         </g>)}
+        {routes.map(r => {
+          if (!r.label || r === editing) return null
+          const [x, z] = routeLabelPoint(r.points)
+          return <text key={r.id} className="hs-plan-label" data-kind={r.kind} x={x} y={z} dy="-.55em"
+            textAnchor="middle" fontSize={labelSize}>{r.label}</text>
+        })}
         <g data-kind={kind}>
           {!!draft.length && cursor && <polyline className="hs-line hs-preview" points={pointsAttr([draft[draft.length - 1], cursor])}/>}
           <polyline className="hs-line" points={pointsAttr(draft)}/>

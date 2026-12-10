@@ -10,6 +10,7 @@ import { isWallColor, SHELL } from '../models/palette'
 import { loadWallTexture, readWallTextureImage, rememberWallTexture, validTextureWidth, WALL_TEXTURE_PREFIX, type WallTextureImage } from './wallTexture'
 import { architecturalFurnitureFits, canonicalArchitecturalHome } from '../gen/architecturalFurniture'
 import { resolveWallFurniture } from '../gen/wallMount'
+import { resolveFurnitureSupports } from '../gen/furnitureSupport'
 import { validateRoomFinishes, finishColors, isWallSurface, type RoomFinish, type RoomFinishes } from '../state/roomFinishes'
 import { currentDesigns, designScene, type DesignVariant } from '../state/designs'
 import { validUtilityRoutes } from '../state/utilityRoutes'
@@ -188,7 +189,9 @@ function parsePackage(p: ProjectPackage): ProjectPackage {
     usedModels.add(f.modelId)
   }
   const photoIds = new Set<string>()
-  s.furniture = resolveWallFurniture(s.home, s.furniture, s.wallHeight, p.models.map(m => m.def))
+  const models = p.models.map(m => m.def)
+  s.furniture = resolveFurnitureSupports(s.furniture, s.home, true, models)
+  s.furniture = resolveWallFurniture(s.home, s.furniture, s.wallHeight, models)
   if (p.designs !== undefined) {
     requireValue(p.designs && Array.isArray(p.designs.items) && p.designs.items.length > 0 && text(p.designs.activeId), 'design collection')
     const ids = new Set<string>(), names = new Set<string>()
@@ -223,7 +226,8 @@ export async function importCompleteProject(json: string): Promise<void> {
   const unpackDesign = async (packed: PackedDesign) => {
     const { wallTexture, floorTexture, ceilingTexture, roomFinishes } = await unpackFinishes(packed, entries, images)
     return { ...sceneFields(packed.scene), roomFinishes, wallTexture, floorTexture, ceilingTexture,
-      furniture: packed.scene.furniture.map(f => ({ ...f, id: instanceIds.get(f.id)!, modelId: modelIds.get(f.modelId) ?? f.modelId })) }
+      furniture: packed.scene.furniture.map(f => ({ ...f, id: instanceIds.get(f.id)!, modelId: modelIds.get(f.modelId) ?? f.modelId,
+        ...(f.supportId ? { supportId: instanceIds.get(f.supportId)! } : {}) })) }
   }
   const current = await unpackDesign(p)
   const designs: DesignVariant[] = []

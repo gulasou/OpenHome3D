@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { useStore } from '../../state/store'
 import { useUI } from '../uiStore'
 import { usePanoramaTour } from '../../state/panoramaTour'
-import { readTour, suggestViewpoint, tourBlob, tourRooms, viewpointFits, type TourNode } from '../../lib/panorama'
+import { prepareRenderedPanorama, readTour, suggestViewpoint, tourBlob, tourRooms, viewpointFits, type TourNode } from '../../lib/panorama'
+import { useAiTask } from '../../state/aiTask'
+import { LOCAL_AI_ENABLED } from '../../lib/ai'
+import { useAiStatus } from '../../lib/useAiStatus'
 import { generatePanoramaTour } from '../../three/runtime'
 import { footprintPolygon } from '../../gen/architectureGeometry'
 import { footprintOf, getModel } from '../../models/registry'
@@ -39,6 +42,31 @@ export default function PanoramaTour() {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; abort.current?.abort() } }, [])
   const active = rooms.find(r => r.room.id === roomId), levelRooms = rooms.filter(r => r.levelId === active?.levelId)
   const node = tour?.nodes.find(n => n.id === nodeId) ?? tour?.nodes[0]
+  const ai = useAiTask(), status = useAiStatus()
+  const aiBusy = ['preparing', 'running', 'saving'].includes(ai.phase)
+  const [dismissed, setDismissed] = useState('')
+  const [candidate, setCandidate] = useState<{ id: string; image: string } | null>(null)
+  const result = ai.result?.meta.aspect === '2:1' && ai.result.record.source === node?.image && ai.result.meta.id !== dismissed ? ai.result : null
+  const preview = candidate && candidate.id === result?.meta.id ? candidate.image : null
+  useEffect(() => {
+    if (!result) return
+    let active = true
+    void prepareRenderedPanorama(result.record.image).then(image => {
+      if (active) setCandidate({ id: result.meta.id, image })
+    }).catch(reason => { if (active) { setDismissed(result.meta.id); setError(String(reason)) } })
+    return () => { active = false }
+  }, [result])
+  const renderRoom = async () => {
+    if (!node || aiBusy) return
+    setError(''); setEdit(false); setPending(null)
+    await ai.start(async () => ({
+      provider: 'codex', image: node.image, aspect: '2:1', images: [],
+      prompt: '将整张房间全景重绘为真实室内摄影。保留门窗、家具的位置、比例与颜色，仅改善材质纹理、自然光和接触阴影。不要增加物件、文字或边框。',
+      seed: useStore.getState().seed, presets: ['写实全景'],
+    }))
+    const error = useAiTask.getState().error
+    if (error && mounted.current) setError(error)
+  }
   const polygonPoints = (polygon: PlanPoint[]) => polygon.map(p => p.join(',')).join(' ')
   const allPoints = levelRooms.flatMap(r => r.polygon)
   const minX = allPoints.length ? Math.min(...allPoints.map(p => p[0])) : 0, minZ = allPoints.length ? Math.min(...allPoints.map(p => p[1])) : 0
@@ -123,10 +151,23 @@ export default function PanoramaTour() {
       <label>当前房间 <select className="input" aria-label="全景房间" disabled={!!busy} value={node.id} onChange={e => visit(e.target.value)}>
         {tour.nodes.map(n => <option key={n.id} value={n.id}>{n.levelName} · {n.name}</option>)}
       </select></label>
-      <div className="btn-row"><GhostButton disabled={!!busy} aria-pressed={edit} onClick={() => { setEdit(!edit); setPending(null) }}>{edit ? '结束热点编辑' : '编辑热点'}</GhostButton>
-        <GhostButton onClick={() => { const link = document.createElement('a'); link.href = node.image; link.download = '全景.jpg'; link.click() }}>下载当前全景 JPG</GhostButton></div>
+      <div className="btn-row"><GhostButton disabled={!!busy || !!preview} aria-pressed={edit} onClick={() => { setEdit(!edit); setPending(null) }}>{edit ? '结束热点编辑' : '编辑热点'}</GhostButton>
+        <GhostButton onClick={() => { const link = document.createElement('a'); link.href = preview ?? node.image; link.download = '全景.jpg'; link.click() }}>下载当前全景 JPG</GhostButton>
+        {preview && result ? <>
+          <PrimaryButton onClick={() => {
+            const next = { ...tour, nodes: tour.nodes.map(n => n.id === node.id ? { ...n, image: preview } : n) }
+            try { tourBlob(next); setTour(next); setDismissed(result.meta.id); setError('') }
+            catch (reason) { setError(String(reason)) }
+          }}>使用这张全景</PrimaryButton>
+          <GhostButton onClick={() => setDismissed(result.meta.id)}>保留原图</GhostButton>
+        </> : <GhostButton disabled={!!busy || aiBusy || !status?.codex.available || !!status.busy} onClick={renderRoom}>AI 写实全景</GhostButton>}</div>
+      <p className="caption" role="status">{preview ? '写实预览：环视检查门窗、接缝与热点，确认后替换当前房间。'
+        : aiBusy ? 'AI 渲染中，可关闭面板。任务完成后回到对应房间查看。'
+        : !LOCAL_AI_ENABLED ? '写实渲染需要启用 AI 的客户端。'
+        : status && !status.codex.available ? status.codex.reason || 'Codex 暂不可用'
+        : status?.busy ? '另一个 AI 任务进行中。' : '将当前房间全景发送给 Codex，生成一张写实预览。'}</p>
       <p className="caption">{edit ? '点击全景中的门口，再选择目标房间添加单向热点；返回热点需到另一个房间添加。' : '拖动环视，点击热点切换房间；也可使用上方房间列表。'}</p>
-      <PanoramaViewer node={node} names={Object.fromEntries(tour.nodes.map(n => [n.id, n.name]))} edit={edit && !busy} onPick={(yaw, pitch) => { setPending({ yaw, pitch }); setTarget('') }} onVisit={visit} onError={setError}/>
+      <PanoramaViewer node={preview ? { ...node, image: preview } : node} names={Object.fromEntries(tour.nodes.map(n => [n.id, n.name]))} edit={edit && !busy && !preview} onPick={(yaw, pitch) => { setPending({ yaw, pitch }); setTarget('') }} onVisit={visit} onError={setError}/>
       {edit && pending && <div className="btn-row"><select className="input" aria-label="热点目标房间" value={target} onChange={e => setTarget(e.target.value)}>
         <option value="">选择目标房间</option>{tour.nodes.filter(n => n.id !== node.id).map(n => <option key={n.id} value={n.id}>{n.levelName} · {n.name}</option>)}
       </select><GhostButton disabled={!target || node.hotspots.length >= 100} onClick={() => {

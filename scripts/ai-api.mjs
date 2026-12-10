@@ -8,7 +8,7 @@ import { PLAN_SCHEMA, UNDERSTAND_PROMPT } from './plan-schema.mjs'
  *   POST /api/ai/understand  { image: dataURL, provider?: 'codex'|'deepseek' }
  *                      → { ok, plan, durationMs, engine: 'codex'|'deepseek' }
  *                      → { ok: false, code: 'auth'|'busy'|'cancelled'|'error', error, startedAt? }
- *   POST /api/ai/render  { prompt, image: dataURL, images?: dataURL[], aspect: '1:1'|'3:2'|'2:3', provider?: 'codex'|'wan' }
+ *   POST /api/ai/render  { prompt, image: dataURL, images?: dataURL[], aspect: '1:1'|'3:2'|'2:3'|'2:1' (Codex panorama), provider?: 'codex'|'wan' }
  *                      → { ok, image: dataURL, durationMs, model, aspect }
  *                      → { ok: false, code: 'auth'|'busy'|'cancelled'|'error', error, startedAt? }
  *   POST /api/ai/understand/cancel · /api/ai/render/cancel
@@ -539,7 +539,7 @@ function extractRolloutImage(file) {
 }
 
 /** Wrapper prompt: one image_gen call, no file writes, no shell, no path reports. */
-function renderPrompt(aspectWord, prompt, refCount) {
+function renderPrompt(aspect, prompt, refCount) {
   return (
     'Use the image_gen tool exactly once to generate ONE image. The first attached image is a ' +
     '3D room preview to repaint' +
@@ -547,7 +547,9 @@ function renderPrompt(aspectWord, prompt, refCount) {
       ? `; the other ${refCount} attached image(s) are furniture reference photos`
       : '') +
     '. Do not write files, do not run shell commands, do not report paths — just make the single image_gen call.\n' +
-    `Requested aspect ratio: ${aspectWord}.\n` +
+    (aspect === '2:1'
+      ? 'Output a 2:1 equirectangular 360° × 180° panorama. Preserve the full source projection, camera position and room layout, including the ceiling at the top and floor at the bottom. Match the left and right edges for seamless horizontal wrapping.\n'
+      : `Requested aspect ratio: ${ASPECT_WORDS[aspect]}.\n`) +
     'Image prompt:\n' +
     prompt
   )
@@ -558,9 +560,11 @@ async function handleRender(req, res, wan) {
   if (!parsed) return
   const prompt = typeof parsed.body.prompt === 'string' ? parsed.body.prompt.trim() : ''
   if (!prompt) return send(res, { ok: false, code: 'error', error: 'prompt is required' }, 400)
-  const aspect = Object.hasOwn(ASPECT_WORDS, parsed.body.aspect) ? parsed.body.aspect : '3:2'
+  const requestedAspect = parsed.body.aspect
   const provider = parsed.body.provider ?? 'codex'
   if (!['codex', 'wan'].includes(provider)) return send(res, { ok: false, code: 'error', error: '不支持的渲染模型' }, 400)
+  if (requestedAspect === '2:1' && provider !== 'codex') return send(res, { ok: false, code: 'error', error: '2:1 全景渲染需要 Codex' }, 400)
+  const aspect = requestedAspect === '2:1' || Object.hasOwn(ASPECT_WORDS, requestedAspect) ? requestedAspect : '3:2'
   if (provider === 'wan') return handleWanRender(res, parsed.images.map(img => img.url), prompt, aspect, wan)
   const current = await preflight('render', res)
   if (!current) return
@@ -602,7 +606,7 @@ async function handleRender(req, res, wan) {
     }
     // NO --ephemeral: the session rollout must persist for image extraction
     // '--' ends option parsing: -i is variadic and would otherwise swallow the prompt
-    args.push('--', renderPrompt(ASPECT_WORDS[aspect], prompt, Math.min(parsed.images.length - 1, 5)))
+    args.push('--', renderPrompt(aspect, prompt, Math.min(parsed.images.length - 1, 5)))
     const rp = runCodex(args, RENDER_TIMEOUT_MS)
     let cancelled = false, buffer = null, failed = null, checkedSize = -1
     current.kill = () => { cancelled = true; rp.kill() }

@@ -303,7 +303,8 @@ export default function Home({ capture = false, walking = false }: { capture?: b
             {wins.map((win, k) => {
               const h = win.top - SILL
               return (
-                <group key={`${win.u}:${k}`} position={[win.u, 0, 0]}>
+                <group key={`${win.u}:${k}`} position={[win.u, 0, 0]}
+                  userData={walking ? { daylight: { y: SILL + h / 2, area: win.w * h } } : {}}>
                   <WallMesh
                     args={[0.05, h, WALL_T + 0.02]}
                     position={[-(win.w / 2 - 0.025), SILL + h / 2, 0]}

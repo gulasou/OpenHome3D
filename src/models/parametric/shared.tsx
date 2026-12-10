@@ -85,7 +85,8 @@ export function Mat({ selected, color = PALETTE.cream, fabric }: { selected?: bo
     const finish = walkFinishes[color] ?? { color, roughness: .75 }
     const wood = color === PALETTE.wood || color === PALETTE.woodDark
     const map = fabric ? surfaceTexture('fabric') : wood ? surfaceTexture('wood') : null
-    return <meshStandardMaterial {...finish} roughness={fabric ? .94 : finish.roughness} map={map} />
+    return <meshStandardMaterial {...finish} roughness={fabric ? .94 : finish.roughness} map={map}
+      bumpMap={map} bumpScale={fabric ? .002 : .0008} />
   }
   return (
     <meshToonMaterial

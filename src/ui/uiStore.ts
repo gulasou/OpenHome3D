@@ -17,6 +17,7 @@ type Lighting = typeof DEFAULT_LIGHTING
 
 interface UIState {
   activeModal: ActiveModal | null
+  supportPicker: string | null
   /** Browser kind to reopen beneath/after the upload modal. */
   returnTo: 'swap' | 'add' | null
   /** Brand chip to force-active when the browser reopens after an upload. */
@@ -51,6 +52,7 @@ let toastId = 0
 
 export const useUI = create<UIState>()((set, get) => ({
   activeModal: null,
+  supportPicker: null,
   returnTo: null,
   forcedBrand: null,
   collapsed: false,

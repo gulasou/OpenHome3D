@@ -16,7 +16,7 @@ export function startWalkthrough(root: RootState, canvas: HTMLCanvasElement, map
   const start = map.start(roomId)
   if (!start) throw new Error('该房间没有足够的站立空间，请选择其他房间或调整家具')
   const levelId = map.rooms.find(r => r.room.id === roomId)!.levelId
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   const original = root.get().gl
   renderer.toneMapping = THREE.ACESFilmicToneMapping

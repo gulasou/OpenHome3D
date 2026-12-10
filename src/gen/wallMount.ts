@@ -35,6 +35,10 @@ export function furnitureSize(item: FurnitureInstance, model = getModel(item.mod
 }
 export function furnitureBottom(item: FurnitureInstance, all: FurnitureInstance[], height: number, model = getModel(item.modelId)): number {
   if (item.wallMount) return item.wallMount.bottom
+  if (item.supportId) {
+    const support = all.find(f => f.id === item.supportId)
+    if (support && !support.supportId) return furnitureBottom(support, all, height) + furnitureSize(support)[1]
+  }
   if (model?.mount === 'ceiling') return height - furnitureSize(item, model)[1]
   if (item.modelId === 'builtin:tv') {
     const bench = all.find(f => f.roomId === item.roomId && f.modelId === 'builtin:tv-bench' && Math.hypot(f.position[0] - item.position[0], f.position[1] - item.position[1]) < .06)

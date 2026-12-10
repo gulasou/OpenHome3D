@@ -121,3 +121,17 @@ export function tourBlob(tour: PanoramaTour): Blob {
   requireValue(blob.size <= TOUR_LIMIT, '文件超过 100 MB，请减少房间')
   return blob
 }
+
+export async function prepareRenderedPanorama(image: string): Promise<string> {
+  if (!/^data:image\/(png|jpeg|webp);base64,/.test(image)) throw new Error('AI 返回的图片格式无效')
+  const bitmap = await createImageBitmap(await (await fetch(image)).blob())
+  try {
+    if (bitmap.width !== bitmap.height * 2) throw new Error('AI 返回的图片不是 2:1 全景，已保留原图。')
+    const canvas = document.createElement('canvas')
+    canvas.width = 2048; canvas.height = 1024
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('无法转换全景图片')
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', .94)
+  } finally { bitmap.close() }
+}

@@ -99,6 +99,12 @@ function SelectionView({
   const setFurnitureLocked = useStore((s) => s.setFurnitureLocked)
   const pushToast = useUI((s) => s.pushToast)
   const mounting = useWallMountDraft(s => s.target?.id === inst.id)
+  const pickingSupport = useUI(s => s.supportPicker === inst.id)
+  const supportName = useStore(s => inst.supportId ? s.furniture.find(f => f.id === inst.supportId)?.label : undefined)
+  useEffect(() => {
+    if (!pickingSupport) return
+    return () => { useUI.setState({ supportPicker: null }) }
+  }, [pickingSupport])
   const upload = useStore(s => s.uploads.find(def => def.id === inst.modelId))
   const [mountSettings,setMountSettings] = useState(false)
   const [measured,setMeasured] = useState<[number,number,number] | null>(null)
@@ -145,7 +151,15 @@ function SelectionView({
       </div> : <p className="caption">正在读取模型尺寸…</p>}
       {upload&&<GhostButton onClick={()=>setMountSettings(true)}>壁挂设置 Wall mounting settings</GhostButton>}
       {upload&&mountSettings&&<UploadWallMountDialog model={upload} onClose={()=>setMountSettings(false)}/>}
-      {!inst.wallMount && !mounting && <FurnitureAlignment inst={inst} />}
+      {!inst.wallMount && !mounting && getModel(inst.modelId)?.mount !== 'ceiling' && <div className="wall-mount-controls">
+        {supportName && <p className="caption">当前台面 · {supportName}</p>}
+        <GhostButton onClick={() => useUI.setState({ supportPicker: pickingSupport ? null : inst.id })}>{pickingSupport ? '取消选择台面' : '放到家具上'}</GhostButton>
+        {pickingSupport && <p role="status" className="caption">点击 3D 场景中同一房间的下方家具，所选物品会放到顶面中央。</p>}
+        {inst.supportId && <GhostButton onClick={() => {
+          if (!useStore.getState().placeOnFurniture(inst.id, null)) pushToast('房间内没有足够的空地')
+        }}>移回地面</GhostButton>}
+      </div>}
+      {!inst.wallMount && !mounting && !inst.supportId && <FurnitureAlignment inst={inst} />}
       {supportsLampLight(inst.modelId) && <div className="wall-mount-controls">
         <Checkbox label="灯具开关 Light on" checked={(inst.light ?? DEFAULT_LAMP_LIGHT).enabled}
           onChange={enabled => useStore.getState().setLampLight(inst.id, { ...(inst.light ?? DEFAULT_LAMP_LIGHT), enabled })} />

@@ -141,7 +141,7 @@ export default function StatusBar() {
             </div>
           </div>
           <span className="status-hint">
-            {inst.wallMount ? '沿墙拖动 · 侧栏调整离地高度 · 重新选墙可改变朝向' : '拖拽移动 drag · 方向键微调 arrows · A/E 旋转 · 右键平移 right-drag · Alt = 脱离网格 off-grid'}
+            {inst.supportId ? '在台面上拖动 · 方向键微调 · Alt 自由拖动 · A/E 旋转' : inst.wallMount ? '沿墙拖动 · 侧栏调整离地高度 · 重新选墙可改变朝向' : '拖拽移动 drag · 方向键微调 arrows · A/E 旋转 · 右键平移 right-drag · Alt = 脱离网格 off-grid'}
           </span>
         </>
       )}

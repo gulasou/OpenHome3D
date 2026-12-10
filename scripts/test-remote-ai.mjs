@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createClient } from '@supabase/supabase-js'
@@ -96,9 +96,12 @@ test('worker: single execution, result retrieval, queued/running cancellation, i
  try{
   await until(async()=>{try{return(await a.remoteAi.status({userId:user.id})).online}catch{return false}})
   await assert.rejects(runRemoteWorker(worker,{available:async()=>({codex:true,wan:true}),signal:AbortSignal.timeout(3000)}),/已有执行端持有连接/)
-  const id=await enqueue(a,user)
+  const id=await enqueue(a,user,'render',{...input,aspect:'2:1'})
   await until(async()=>(await a.remoteAi.get({userId:user.id,id})).status==='succeeded')
-  assert.equal(JSON.parse(await a.remoteAi.result({userId:user.id,id})).image,image)
+  const panorama=JSON.parse(await a.remoteAi.result({userId:user.id,id}))
+  assert.equal(panorama.image,image)
+  assert.equal(panorama.aspect,'2:1')
+  assert.throws(()=>validateInput('render',{...input,provider:'wan',aspect:'2:1'}))
   assert.equal(executions,1)
   wait=true;const stop=await enqueue(a,user)
   await until(async()=>(await a.remoteAi.get({userId:user.id,id:stop})).status==='running')
@@ -183,7 +186,10 @@ test('executor: existing Codex API works with restricted tool flags, no worker s
   writeFileSync(join(root,'config.json'),JSON.stringify({execDelay:5000}))
   const ctrl=new AbortController(),pending=executor.execute('understand',{provider:'codex',image},ctrl.signal)
   const stopped=assert.rejects(pending,error=>error.name==='AbortError')
-  await until(()=>events().length===3);ctrl.abort();await stopped
+  const cancelledJob=await until(()=>events()[2])
+  ctrl.abort();await stopped
+  // The aborted HTTP request rejects before its handler releases the AI slot and removes the job directory.
+  await until(()=>!existsSync(cancelledJob.cwd))
  }finally{await executor?.close();for(const key of names){if(old[key]===undefined)delete process.env[key];else process.env[key]=old[key]}}
 })
 
@@ -208,7 +214,7 @@ test('executor routes Wan through the existing API using the server key and neve
   executor=await localAiExecutor({wanApiKey:key})
   assert.equal((await executor.available()).wan,true)
   const result=await executor.execute('render',{...input,provider:'wan'},new AbortController().signal)
-  assert.equal(result.ok,true);assert.equal(result.model,'wan2.7-image-pro')
+  assert.equal(result.ok,true,result.error);assert.equal(result.model,'wan2.7-image-pro')
   assert.equal(generations,1);assert.equal(downloads,1)
   assert.ok(!JSON.stringify(result).includes(key))
  }finally{await executor?.close();globalThis.fetch=originalFetch}

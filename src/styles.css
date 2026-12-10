@@ -2071,15 +2071,45 @@ textarea.input:focus,
 .tour-hotspot { position:absolute; transform:translate(-50%,-50%); max-width:160px; }
 .tour-hotspot:hover { transform:translate(-50%,-50%); }
 .tour-loading { position:absolute; top:10px; left:10px; background:var(--paper); padding:8px; }
-.walk-controls { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
-.walk-controls label { display:flex; flex:1; min-width:120px; flex-direction:column; gap:4px; }
-.walk-controls button { flex:1; }
-.walk-controls select { width:100%; }
-.walk-viewer { height:clamp(220px,55dvh,600px); }
-.walk-viewer canvas { cursor:crosshair; user-select:none; }
-.walk-status { min-height:2.5em; overflow-wrap:anywhere; }
-.walk-dialog .plan-dialog-actions { display:grid; grid-template-columns:1.3fr 1fr 1fr 1.3fr; }
-.walk-dialog .plan-dialog-actions button { min-width:0; }
+.plan-dialog.walk-dialog {
+  --walk-edge:clamp(12px,2vw,28px);
+  --walk-panel:rgb(26 30 31 / 94%);
+  width:100%; height:100dvh; max-height:none; margin:0; border:0; box-shadow:none;
+  background:#191d1e; color:#fff;
+}
+.walk-dialog .plan-dialog-body, .walk-dialog .walk-viewer { position:absolute; inset:0; height:100%; padding:0; overflow:hidden; }
+.walk-viewer canvas { cursor:grab; user-select:none; }
+.walk-viewer canvas:active { cursor:grabbing; }
+.walk-dialog .plan-dialog-header, .walk-dialog .walk-exit, .walk-status, .walk-dialog .plan-dialog-actions {
+  position:absolute; z-index:1; background:var(--walk-panel); color:#fff;
+  border:1px solid rgb(255 255 255 / 22%); border-radius:12px;
+}
+.walk-dialog .plan-dialog-header { top:var(--walk-edge); left:var(--walk-edge); padding:11px 17px; pointer-events:none; }
+.walk-dialog .plan-dialog-header h2 { color:inherit; font-size:16px; line-height:22px; }
+.walk-dialog .walk-exit { top:var(--walk-edge); right:var(--walk-edge); padding:0 16px; }
+.walk-status { top:calc(var(--walk-edge) + 52px); left:var(--walk-edge); margin:0; padding:8px 12px; max-width:min(42ch,calc(100% - 2 * var(--walk-edge))); font-size:13px; line-height:1.5; overflow-wrap:anywhere; pointer-events:none; }
+.walk-dialog .plan-dialog-actions {
+  bottom:max(var(--walk-edge),env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  width:max-content; max-width:calc(100% - 2 * var(--walk-edge)); padding:6px;
+  display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 4px 24px #0004;
+}
+.walk-controls,.walk-tools { display:flex; align-items:center; gap:4px; }
+.walk-controls label { display:flex; align-items:center; gap:4px; padding-left:8px; font-size:12px; color:#c7cece; }
+.walk-dialog select, .walk-dialog button { font:inherit; font-size:14px; cursor:pointer; min-height:44px; }
+.walk-dialog select { color:#fff; background:#363c3e; border:0; border-radius:7px; padding:0 6px; max-width:15ch; }
+.walk-dialog .plan-dialog-actions button { min-width:44px; padding:0 10px; border:0; border-radius:7px; color:#fff; background:transparent; }
+.walk-dialog .plan-dialog-actions .walk-go { background:#ede7d9; color:#242726; }
+.walk-tools { border-left:1px solid #ffffff40; padding-left:5px; }
+.walk-dialog .walk-tools .walk-zoom { font-size:22px; }
+.walk-dialog button:hover:not(:disabled) { background:#485052; color:white; }
+.walk-dialog button:disabled { opacity:.55; cursor:default; }
+.walk-dialog :is(button,select):focus-visible { outline:2px solid #ffdf94; outline-offset:-3px; }
+@media (max-width:640px) {
+  .walk-dialog .plan-dialog-actions { flex-direction:column; gap:3px; }
+  .walk-controls { max-width:100%; flex-wrap:wrap; justify-content:center; }
+  .walk-controls select { max-width:9ch; }
+  .walk-tools { border-left:0; padding-left:0; }
+}
 .cloud-project-entry { margin-top: 8px; }
 .cloud-project-dialog { width: min(800px, 92vw); }
 .cloud-project-list { display: grid; gap: 12px; margin: 12px 0; }

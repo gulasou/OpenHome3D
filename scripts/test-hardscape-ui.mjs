@@ -52,7 +52,13 @@ try {
     const room = (id, name, type, x) => ({ id, name, type, rect: { x, z: -10, w: 6, d: 5 }, partitionHeight: 0, salt: 0 })
     const rooms = [room('a', '厨房', 'kitchen', 10), room('b', '客厅', 'living', 16)]
     const chair = { id: 'chair', roomId: 'b', modelId: 'builtin:chair', label: '椅子', position: [0, 0], rotationY: 0, scale: 1, params: defaultParams(getModel('builtin:chair')) }
-    window.__store.getState().importHome({ rooms, openings: [] })
+    const sheet = document.createElement('canvas')
+    sheet.width = 240; sheet.height = 100
+    const pen = sheet.getContext('2d')
+    pen.fillStyle = 'white'; pen.fillRect(0,0,240,100)
+    pen.lineWidth = 3
+    rooms.forEach((room,i) => { pen.strokeRect(12+i*108,8,108,84); pen.strokeText(room.name,54+i*108,52) })
+    window.__store.getState().importHome({ rooms, openings: [] }, sheet.toDataURL())
     window.__store.setState({ furniture: [chair] })
     window.__store.getState().select(chair.id)
   })
@@ -78,6 +84,18 @@ try {
   await page.click('button[aria-label="电线"]')
   const floorPoints = [[14, -10], [16, -10]]
   for (const [x, z] of floorPoints) await click3D(x, z)
+  const reference = '.hardscape-workspace .plan-minimap-img'
+  const checkReference = async () => {
+    const draft = await page.$eval('.hs-help', el => el.textContent)
+    const src = await page.$eval(reference + ' img', img => img.src)
+    await page.click(reference)
+    await page.waitForSelector('dialog[open] .plan-dialog-image')
+    assert.equal(await page.$eval('dialog .plan-dialog-image', img => img.src),src)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('dialog[open]',{ hidden:true })
+    assert.equal(await page.$eval('.hs-help', el => el.textContent), draft)
+  }
+  await checkReference()
   const [sx, sy] = await screen3D(15, -9)
   const camera = () => page.evaluate(() => window.__three.get().camera.position.toArray())
   const beforeDrag = await camera()
@@ -86,6 +104,7 @@ try {
   assert.notDeepEqual(await camera(), beforeDrag, 'dragging orbits the hardscape room')
   await button('平面布线')
   await point(17, -9)
+  await checkReference()
   await button('查看 3D 空房')
   await button('完成布线')
   const [in3D] = await routes()
@@ -103,7 +122,18 @@ try {
   await page.click('button[aria-label="水管"]')
   await point(8, -12); await point(8, -9); await point(9, -9)
   await button('撤回上一点'); await point(11, -9); await button('完成布线')
+  const note = '.hs-annotation input'
+  await page.focus(note)
+  await page.keyboard.sendCharacter(' 厨房冷水管 ')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval('.hs-plan-label', el => el.textContent), '厨房冷水管')
+  await undo()
+  assert.equal((await routes())[0].label, undefined)
+  await page.focus(note)
+  await page.keyboard.sendCharacter('厨房冷水管')
+  await page.keyboard.press('Tab')
   const [water] = await routes()
+  assert.equal(water.label, '厨房冷水管')
   assert.equal(water.kind, 'water'); assert.equal(water.levelId, 'base')
   const expected = [[8, -12], [8, -9], [11, -9]]
   assert.equal(water.points.length, expected.length)
@@ -132,6 +162,8 @@ try {
   await button('查看 3D 空房')
   await page.waitForSelector(plan, { hidden: true })
   assert.deepEqual(await visible3D(), [water.id, wire.id])
+  await page.waitForSelector('.hs-3d-label', { visible: true })
+  assert.equal(await page.$eval('.hs-3d-label', el => el.textContent), water.label)
   assert.deepEqual(await visible3D('furniture:'), [])
   await page.click('button[title="重置视角 Reset view"]')
   await page.waitForFunction(() => Math.abs(window.__three.get().controls.getPolarAngle() - Math.acos(1 / Math.sqrt(3))) < .01)
@@ -224,6 +256,7 @@ try {
   })
   await page.click(mode)
   assert.deepEqual(await visible3D('architecture:'), ['L1'])
+  assert.equal(await page.$(reference),null,'a project without an original image has no thumbnail')
   await button('平面布线')
   assert.equal(await page.$eval('select[aria-label="布线楼层"] option[value="empty"]', option => option.disabled), true)
   await point(.5, 1); await point(1.5, 1); await button('完成布线')

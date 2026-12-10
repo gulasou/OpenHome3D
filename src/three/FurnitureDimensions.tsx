@@ -9,21 +9,23 @@ export function localModelSize(object: THREE.Object3D) {
   return new THREE.Box3().setFromObject(copy).getSize(new THREE.Vector3())
 }
 
-export default function FurnitureDimensions({ dimensions, revision, children }: {
-  dimensions?: [number,number,number]; revision: string; children: ReactNode
+export default function FurnitureDimensions({ dimensions, revision, children, onHeight }: {
+  dimensions?: [number,number,number]; revision: string; children: ReactNode; onHeight?: (height: number) => void
 }) {
   const ref = useRef<THREE.Group>(null), fitted = useRef(false)
   const invalidate = useThree(s => s.invalidate)
-  useEffect(() => { fitted.current = false; invalidate() }, [dimensions,revision,invalidate])
+  useEffect(() => { fitted.current = false; invalidate() }, [dimensions,revision,invalidate,onHeight])
   useFrame(() => {
     const group = ref.current
     if (!group || fitted.current) return
-    if (!dimensions) { group.scale.setScalar(1); fitted.current=true; return }
+    if (!dimensions && !onHeight) { group.scale.setScalar(1); fitted.current=true; return }
     const content = group.children[0]
     if (!content) return
     const size = localModelSize(content)
     if (![size.x,size.y,size.z].every(v => v > 0)) return
-    group.scale.set(dimensions[0]/size.x,dimensions[1]/size.y,dimensions[2]/size.z)
+    if (dimensions) group.scale.set(dimensions[0]/size.x,dimensions[1]/size.y,dimensions[2]/size.z)
+    else group.scale.setScalar(1)
+    onHeight?.(dimensions?.[1] ?? size.y)
     group.updateMatrixWorld(true);fitted.current=true;invalidate()
   })
   return <group ref={ref}>{children}</group>

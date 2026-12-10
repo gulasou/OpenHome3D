@@ -17,9 +17,17 @@ try {
   for (const viewport of [{ width: 1440, height: 1000 }]) {
     const context = await browser.createBrowserContext(), page = await context.newPage()
     await page.setViewport(viewport)
-    let aiWrites = 0
-    const errors = await preparePage(page, request => {
+    let aiWrites = 0, mockPanorama = ''
+    const renderRequests = []
+    const errors = await preparePage(page, (request, path) => {
       if (request.method() !== 'GET') aiWrites++
+      if (path === '/api/ai/render') {
+        const body = JSON.parse(request.postData())
+        renderRequests.push(body)
+        const result = mockPanorama ? { ok: true, image: mockPanorama, aspect: body.aspect, model: 'mock', durationMs: 5 } :
+          { ok: false, code: 'error', error: 'mock panorama render failed' }
+        return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(result) })
+      }
       return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, codex: { available: true }, busy: false }) })
     })
     try {
@@ -111,7 +119,6 @@ try {
         const {usePanoramaTour}=await import('/src/state/panoramaTour.ts')
         const {usePanoramaCapture}=await import('/src/three/panoramaState.ts')
         const t=usePanoramaTour.getState().tour, root=window.__three.get(), s=window.__store.getState()
-        window.__generatedTour=t
         return {count:t.nodes.length,levels:t.nodes.map(n=>n.levelId),images:t.nodes.map(n=>n.image.startsWith('data:image/jpeg;base64,')),capture:usePanoramaCapture.getState().levelId,
           before:window.__beforeTour,after:{project:s.exportProject(),active:s.activeRoomId,selected:s.selectedId,camera:root.camera.position.toArray(),quaternion:root.camera.quaternion.toArray(),target:root.controls.target.toArray()}}
       })
@@ -141,6 +148,38 @@ try {
       await page.select('[aria-label="全景房间"]',generated.levels[0]==='upper-tour'?'upper-room':'bed2'); await ready(page)
       await page.$eval('.tour-viewer',n=>n.scrollIntoView({block:'center'}))
       await page.screenshot({path:join(output,`viewer-${viewport.width}.png`)})
+      assert.equal(aiWrites,0,'generating and viewing the original tour uses no AI')
+      await click(page,'结束热点编辑')
+      const currentTour = () => page.evaluate(async () => (await import('/src/state/panoramaTour.ts')).usePanoramaTour.getState().tour)
+      const original = await currentTour()
+      await click(page,'AI 写实全景')
+      await page.waitForFunction(() => document.querySelector('dialog [role=alert]')?.textContent.includes('mock panorama render failed'))
+      assert.ok(JSON.stringify(await currentTour()) === JSON.stringify(original),'failed render preserves tour')
+      const renderedImage = width => page.evaluate(width => {
+        const canvas = document.createElement('canvas')
+        canvas.width=width; canvas.height=1024
+        const ctx=canvas.getContext('2d'); ctx.fillStyle='#336699'; ctx.fillRect(0,0,width,1024)
+        return canvas.toDataURL('image/png')
+      }, width)
+      mockPanorama = await renderedImage(1536)
+      await click(page,'AI 写实全景')
+      await page.waitForFunction(() => document.querySelector('dialog [role=alert]')?.textContent.includes('2:1'))
+      assert.ok(JSON.stringify(await currentTour()) === JSON.stringify(original),'wrong aspect preserves tour')
+      mockPanorama = await renderedImage(2048)
+      await click(page,'AI 写实全景')
+      await page.waitForFunction(() => [...document.querySelectorAll('dialog button')].some(b => b.textContent.includes('使用这张全景')))
+      const activeId = await page.$eval('[aria-label="全景房间"]', n => n.value)
+      const source = original.nodes.find(n => n.id === activeId)
+      assert.equal(renderRequests.length,3)
+      for (const request of renderRequests) {
+        assert.equal(request.provider,'codex'); assert.equal(request.aspect,'2:1')
+        assert.ok(request.image === source.image,'AI input is the active panoramic room')
+      }
+      assert.ok(JSON.stringify(await currentTour()) === JSON.stringify(original),'preview preserves tour until applied')
+      await click(page,'使用这张全景'); await ready(page)
+      const applied = await currentTour(), changed = applied.nodes.find(n => n.id === activeId)
+      assert.ok(changed.image.startsWith('data:image/jpeg;base64,') && changed.image !== source.image,'new image applied as JPEG')
+      assert.ok(JSON.stringify(applied.nodes.map(n => n.id === activeId ? {...n,image:source.image} : n)) === JSON.stringify(original.nodes),'only active room image changes, preserving hotspots')
       const roundtrip=await page.evaluate(async()=>{
         const {usePanoramaTour}=await import('/src/state/panoramaTour.ts'),{tourBlob,readTour}=await import('/src/lib/panorama.ts')
         const t=usePanoramaTour.getState().tour,b=tourBlob(t),restored=await readTour(new File([b],'tour.home3d-tour'))
@@ -156,13 +195,14 @@ try {
         try{exported=JSON.parse(await readFile(join(downloadPath,'全景漫游.home3d-tour'),'utf8'));break}catch{await new Promise(r=>setTimeout(r,50))}
       }
       assert.equal(exported?.nodes.length,2,'actual downloaded file')
+      assert.ok(exported.nodes.find(n => n.id === activeId).image === changed.image,'export contains applied render')
       await writeFile(join(downloadPath,'invalid.home3d-tour'),JSON.stringify({...exported,version:999}))
       const filePicker=await page.$('dialog input[type=file]')
       await filePicker.uploadFile(join(downloadPath,'invalid.home3d-tour'))
       await page.waitForFunction(()=>document.querySelector('dialog [role=alert]')?.textContent.includes('不支持的版本'))
       assert.equal(await page.evaluate(async()=>{const{usePanoramaTour}=await import('/src/state/panoramaTour.ts');return usePanoramaTour.getState().tour.nodes[0].hotspots.length}),1,'failed import preserves hotspots')
       await filePicker.uploadFile(join(downloadPath,'全景漫游.home3d-tour'))
-      await page.waitForFunction(()=>!document.querySelector('dialog [role=status]')&&!document.querySelector('dialog [role=alert]'))
+      await page.waitForFunction(()=>document.querySelector('[aria-label="全景房间"]')?.disabled === false && !document.querySelector('dialog [role=alert]'))
       await ready(page)
       await downloadClient.detach()
       await unlink(join(downloadPath,'invalid.home3d-tour'));await unlink(join(downloadPath,'全景漫游.home3d-tour'));await rmdir(downloadPath)
@@ -187,11 +227,12 @@ try {
       await page.evaluate(()=>{const gl=window.__three.get().gl;window.__originalRender=gl.render;gl.render=function(scene,camera){if(camera.parent?.type==='CubeCamera')throw Error('simulated capture failure');return window.__originalRender.call(this,scene,camera)}})
       await click(page,'生成全景')
       await page.waitForFunction(()=>document.querySelector('dialog[open] [role=alert]')?.textContent.includes('simulated capture failure'))
-      await page.evaluate(async()=>{window.__three.get().gl.render=window.__originalRender;const{usePanoramaTour}=await import('/src/state/panoramaTour.ts');if(usePanoramaTour.getState().tour.nodes[0].image!==window.__generatedTour.nodes[0].image)throw Error('previous tour lost')})
+      await page.evaluate(()=>{window.__three.get().gl.render=window.__originalRender})
+      assert.ok((await currentTour()).nodes[0].image === applied.nodes[0].image,'failed capture preserves tour')
       assert.deepEqual(await page.evaluate(()=>window.__store.getState().home),setup.home)
       assert.deepEqual(await page.evaluate(()=>window.__store.getState().furniture),setup.furniture)
       const layout=await page.$eval('dialog[open]',d=>({overflow:d.scrollWidth>d.clientWidth,footer:d.querySelector('footer').getBoundingClientRect().bottom<=innerHeight,small:[...d.querySelectorAll('button')].some(b=>b.getBoundingClientRect().height<43.9)}))
-      assert.deepEqual(layout,{overflow:false,footer:true,small:false});assert.equal(aiWrites,0);assert.deepEqual(errors,[])
+      assert.deepEqual(layout,{overflow:false,footer:true,small:false});assert.equal(aiWrites,3);assert.deepEqual(errors,[])
       console.log(`Panorama UI: ${viewport.width}x${viewport.height} passed`)
     } finally {await context.close()}
   }

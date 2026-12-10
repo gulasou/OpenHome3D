@@ -27,7 +27,7 @@ export default function Lights({ levelId }: { levelId?: string }) {
   return (
     <>
       <primitive object={target} position={[cx, 0, cz]} />
-      <hemisphereLight name="scene-ambient" args={[walking ? '#f1f5ff' : '#FFF6E8', walking ? '#cbbba8' : '#D9C8E8', lighting.ambient]} />
+      <hemisphereLight name="scene-ambient" args={[walking ? '#f1f5ff' : '#FFF6E8', walking ? '#cbbba8' : '#D9C8E8', walking ? lighting.ambient * .78 : lighting.ambient]} />
       <directionalLight
         name="scene-sun"
         target={target}

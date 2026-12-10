@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { footprintOf, getModel, type FurnitureInstance } from '../models/registry'
@@ -12,6 +12,7 @@ import { supportsLampLight } from '../models/lampLight'
 import LampLight from './LampLight'
 import FurnitureDimensions from './FurnitureDimensions'
 import { useUploadUrl } from './uploadUrl'
+import { useUI } from '../ui/uiStore'
 
 // ---------------------------------------------------------------------------
 // Selection outline: flat rectangle ring on the floor around the footprint
@@ -68,17 +69,20 @@ const captureOf = (e: ThreeEvent<PointerEvent>) => e.target as unknown as Captur
 
 export default function FurnitureItem({
   instance,
+  onTop,
   roomOffset,
   capture = false,
   mountHeight,
 }: {
   instance: FurnitureInstance
+  onTop?: FurnitureInstance
   capture?: boolean
   mountHeight?: number
   /** room center in home coords; drag hits are converted to room-local with it */
   roomOffset: [number, number]
 }) {
   const def = getModel(instance.modelId)
+  const [surfaceHeight, setSurfaceHeight] = useState<number | null>(null)
   const selected = useStore((s) => !capture && s.selectedId === instance.id)
   const wallHeight = useStore((s) => s.wallHeight)
   const controls = useThree((s) => s.controls) as { enabled: boolean } | null
@@ -99,16 +103,22 @@ export default function FurnitureItem({
     if (capture || useWallMountDraft.getState().target || document.querySelector('[data-modal]')) return
     if (e.button !== 0) return
     e.stopPropagation()
-    useStore.getState().select(instance.id)
-    if (controls) controls.enabled = false
-    captureOf(e).setPointerCapture(e.pointerId)
-    let plane = groundPlane
+    const ui = useUI.getState(), s = useStore.getState()
+    if (ui.supportPicker && ui.supportPicker === s.selectedId) {
+      if (s.placeOnFurniture(ui.supportPicker, instance.id)) useUI.setState({ supportPicker: null })
+      else ui.pushToast(useStore.getState().structureNotice ?? '请选择下方家具')
+      return
+    }
+    s.select(instance.id)
+    let plane = instance.supportId ? new THREE.Plane(groundPlane.normal, -e.point.y) : groundPlane
     if (instance.wallMount) {
       const s = useStore.getState(), surface = mountSurfaces(s.home, instance.roomId, s.wallHeight).find(v => JSON.stringify(v.host) === JSON.stringify(instance.wallMount!.host) && v.side === instance.wallMount!.side)
       if (surface) plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...[surface.normal[0], 0, surface.normal[1]]), new THREE.Vector3(roomOffset[0] + instance.position[0], 0, roomOffset[1] + instance.position[1]))
     }
     if (e.ray.intersectPlane(plane, hit.current)) {
-      // ground-plane hit is world space; the drag offset is room-local
+      if (controls) controls.enabled = false
+      captureOf(e).setPointerCapture(e.pointerId)
+      // The hit is in world space; the drag offset is room-local.
       drag.current = {
         offX: hit.current.x - roomOffset[0] - instance.position[0],
         offZ: hit.current.z - roomOffset[1] - instance.position[1],
@@ -151,7 +161,7 @@ export default function FurnitureItem({
   let y = def.mount === 'ceiling' ? mountHeight ?? wallHeight : 0
   // The TV stands on its bench: the layout places both at the same spot — lift
   // the panel by the bench's Height param (renderer-side, instances carry no y).
-  if (def.id === 'builtin:tv' && !instance.wallMount) {
+  if (def.id === 'builtin:tv' && !instance.wallMount && !instance.supportId) {
     const bench = useStore
       .getState()
       .furniture.find(
@@ -182,7 +192,7 @@ export default function FurnitureItem({
     content = <UploadModel key={def.id} modelId={def.id} footprint={def.footprint} selected={selected} />
   }
 
-  return (
+  return <>
     <group
       name={`furniture:${instance.id}`}
       position={[instance.position[0], instance.wallMount?.bottom ?? y, instance.position[1]]}
@@ -193,7 +203,7 @@ export default function FurnitureItem({
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
     >
-      <FurnitureDimensions dimensions={instance.dimensions} revision={JSON.stringify([instance.modelId,instance.params,!!instance.wallMount])}>
+      <FurnitureDimensions dimensions={instance.dimensions} onHeight={onTop ? setSurfaceHeight : undefined} revision={JSON.stringify([instance.modelId,instance.params,!!instance.wallMount])}>
       <group rotation-y={instance.wallMount ? wallModelSpec(instance.modelId)?.yaw ?? 0 : 0}><Suspense fallback={null}>{content}</Suspense></group>
       {supportsLampLight(instance.modelId) && instance.id !== '__mount-preview__' && <LampLight item={instance} />}
       </FurnitureDimensions>
@@ -204,7 +214,10 @@ export default function FurnitureItem({
         </group>
       )}
     </group>
-  )
+    {onTop && surfaceHeight !== null && <group position-y={y + surfaceHeight * instance.scale}>
+      <FurnitureItem instance={onTop} roomOffset={roomOffset} capture={capture} mountHeight={mountHeight} />
+    </group>}
+  </>
 }
 
 function UploadModel({

@@ -38,7 +38,10 @@ try {
       await page.waitForSelector('.loading-veil', { hidden: true })
       await page.evaluate(narrowDoor => {
         const room = (id, x) => ({ id, name: id, type: 'living', rect: { x, z: 0, w: 6, d: 6 }, partitionHeight: 0, salt: 0 })
-        window.__store.setState({ home: { rooms: [room('a', -3), room('b', 3)], openings: [{ id: 'door', a: 'a', b: 'b', side: 'e', kind: 'door', width: narrowDoor ? .3 : 1, offset: narrowDoor ? 3 : 4 }] },
+        const windows = ['a','b'].flatMap(a => [1,3,5].map(offset => ({
+          id: a + offset, a, b: 'exterior', side: 'n', kind: 'window', width: 1, offset,
+        })))
+        window.__store.setState({ home: { rooms: [room('a', -3), room('b', 3)], openings: [{ id: 'door', a: 'a', b: 'b', side: 'e', kind: 'door', width: narrowDoor ? .3 : 1, offset: narrowDoor ? 3 : 4 }, ...windows] },
           furniture: [
             { id: 'chair', roomId: 'a', modelId: 'builtin:chair', position: [1,1], rotationY: 0, scale: 1, params: {} },
             { id: 'toaster', roomId: 'b', modelId: 'kenney:toaster', position: [2,2], rotationY: 0, scale: 1, params: {} },
@@ -54,6 +57,15 @@ try {
         return {project:s.exportProject(),active:s.activeRoomId,selected:s.selectedId,camera:r.camera.position.toArray(),target:r.controls.target.toArray(),frameloop:r.frameloop}
       })
       await click(page, '自由漫游', '.topbar'); await ready(page)
+      assert.deepEqual(await page.evaluate(() => {
+        const scene = window.__three.get().scene
+        let windows = 0, hasRelief = false
+        scene.traverseVisible(o => {
+          if (o.userData.daylight) windows++
+          if (o.userData.routeSurface === 'floor') hasRelief ||= [o.material].flat().some(m => m.bumpMap && m.bumpMap === m.map)
+        })
+        return { windows, hasRelief }
+      }), { windows: 6, hasRelief: true })
       assert.deepEqual(await furnitureMaterials(page), [
         ['MeshStandardMaterial'], ['MeshStandardMaterial/metal', 'MeshStandardMaterial/metalMedium'],
       ], 'walkthrough uses PBR and keeps both authored GLB finishes')
@@ -102,11 +114,22 @@ try {
       const doorZ = 0
       assert.ok(journey.samples.some(([x,z])=>Math.abs(x)<.05&&Math.abs(z-doorZ)<.15),'point camera crosses through actual door')
       const arrived=await position(page);assert.ok(Math.hypot(arrived[0]-3,arrived[1])<.01)
-      await click(page,'放大 +');await click(page,'缩小 −')
+      await page.click('.walk-dialog [aria-label="放大"]');await page.click('.walk-dialog [aria-label="缩小"]')
       await page.$eval('.walk-viewer',c=>c.scrollIntoView({block:'center'}))
       await page.screenshot({path:join(output,`walk-${viewport.width}.png`)})
       const layout=await page.$eval('dialog[open]',d=>({overflow:d.scrollWidth>d.clientWidth,footer:d.querySelector('footer').getBoundingClientRect().bottom<=innerHeight,small:[...d.querySelectorAll('button')].some(b=>b.getBoundingClientRect().height<43.9)}))
       assert.deepEqual(layout,{overflow:false,footer:true,small:false})
+      for (const width of [1024,768,390,viewport.width]) {
+        await page.setViewport({width,height:width===390?844:viewport.height})
+        const fits=await page.$eval('.walk-dialog',d=>{
+          const viewer=d.querySelector('canvas').getBoundingClientRect()
+          return viewer.width===innerWidth && viewer.height===innerHeight && [...d.querySelectorAll('select,button')].every(el=>{
+            const r=el.getBoundingClientRect()
+            return r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight
+          })
+        })
+        assert.ok(fits,`immersive canvas and controls fit at ${width}px`)
+      }
       await page.select('[aria-label="漫游目标房间"]','a');await click(page,'前往房间');await click(page,'停止移动');await pause(100)
       assert.equal(await page.$eval('.walk-viewer canvas',c=>c.dataset.walkMoving),'false')
       await click(page,'退出漫游');await pause(500)

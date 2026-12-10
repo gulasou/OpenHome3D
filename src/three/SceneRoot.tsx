@@ -77,6 +77,10 @@ function useKeyboardShortcuts() {
       if (e.defaultPrevented || e.isComposing || t?.closest('input, textarea, select, [contenteditable="true"]')) return
       if (useUI.getState().hardscape || document.querySelector('[data-modal]')) return
       const s = useStore.getState()
+      if (useUI.getState().supportPicker) {
+        if (e.key === 'Escape') useUI.setState({ supportPicker: null })
+        return
+      }
       if (useWallMountDraft.getState().target) return
       if (e.key === 'Escape') {
         s.select(null)
@@ -146,6 +150,7 @@ function useKeyboardShortcuts() {
 export default function SceneRoot() {
   const home = useStore((s) => s.home)
   const furniture = useStore((s) => s.furniture)
+  const onTop = new Map(furniture.filter(f => f.supportId).map(f => [f.supportId, f]))
   const activeRoomId = useStore(s=>s.activeRoomId)
   const architecture = home.architecture
   const captureLevel = usePanoramaCapture(s => s.levelId)
@@ -184,7 +189,7 @@ export default function SceneRoot() {
       resize={{ debounce: 75 }}
       onCreated={setRootState}
       onPointerMissed={(e) => {
-        if (hardscape || useWallMountDraft.getState().target) return
+        if (hardscape || useWallMountDraft.getState().target || useUI.getState().supportPicker) return
         const d = downPos.current
         if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return
         useStore.getState().select(null)
@@ -208,11 +213,12 @@ export default function SceneRoot() {
         home.rooms.filter(r=>!architecture || architecture.spaces.some(s=>s.id===r.id && s.levelId===levelId)).map((r) => (
           <group key={r.id} position={[r.rect.x, 0, r.rect.z]}>
             {furniture
-              .filter((f) => f.roomId === r.id)
+              .filter((f) => f.roomId === r.id && !f.supportId)
               .map((inst) => (
                 <FurnitureItem
                   key={inst.id}
                   instance={inst}
+                  onTop={onTop.get(inst.id)}
                   roomOffset={[r.rect.x, r.rect.z]}
                   capture={capture}
                   mountHeight={capture ? architecture?.levels.find(l => l.id === levelId)?.height : undefined}

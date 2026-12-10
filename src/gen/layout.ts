@@ -765,6 +765,7 @@ function placeRing(ctx: Ctx, rule: RingRule): void {
 
 /** Deterministic per-instance id suffix is not used elsewhere; exported for tests/tools. */
 export function overlapAllowed(a: FurnitureInstance, b: FurnitureInstance): boolean {
+  if (a.supportId === b.id || b.supportId === a.id) return true
   const ids = [a.modelId, b.modelId]
   // rugs slide under everything; the TV sits on its bench
   if (ids.includes('builtin:rug')) return true

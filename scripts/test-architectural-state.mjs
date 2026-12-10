@@ -101,12 +101,19 @@ try {
     s().duplicateDesign()
     const [original, copy] = s().designs
     const electric = s().addUtilityRoute('electric', 'upper', [[1, 2], [1, 2, .5], [2, 2, .5]])
+    const path = s().utilityRoutes[1].points
+    assert.equal(s().updateUtilityRoute(electric, path, 'a'.repeat(33)), false)
+    assert.ok(s().updateUtilityRoute(electric, path, ' 客厅照明 '))
+    assert.ok(s().updateUtilityRoute(electric, path, ''))
+    assert.equal(s().utilityRoutes[1].label, undefined)
+    s().undo()
     assert.ok(electric)
     const editPoints = [[1, 2], [1, 2, 1.2], [2, 2, 1.2]]
     assert.ok(s().updateUtilityRoute(electric, editPoints))
     editPoints[1][2] = 99
     assert.deepEqual(s().utilityRoutes[1].points, [[1, 2], [1, 2, 1.2], [2, 2, 1.2]], 'height-only edits survive a change to the draft')
     const routes = s().utilityRoutes
+    assert.equal(routes[1].label, '客厅照明')
     assert.ok(s().updateUtilityRoute(electric, [[1, 2, 0], [1, 2, 1.2], [2, 2, 1.2]]))
     assert.equal(s().utilityRoutes, routes, 'zero and omitted height denote the same floor point')
     s().removeUtilityRoute(electric); s().undo()

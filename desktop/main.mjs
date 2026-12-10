@@ -28,6 +28,7 @@ else {
     local = await startDesktopServer({ root: publicRoot, dataDir: app.getPath('userData'), encryptor,
       cloudFetch: net.fetch,
       cloudSdkFile: join(appRoot, app.isPackaged ? 'desktop/cloud-auth-sdk.mjs' : '.local/cloud-auth/cloud-auth-sdk.mjs') })
+    Menu.setApplicationMenu(null)
     window = new BrowserWindow({ title: 'OpenHome3D', width: 1440, height: 960, minWidth: 900, minHeight: 600,
       show: false, backgroundColor: '#fbf3e4', icon: join(publicRoot, 'brand/icon-512.png'),
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true } })
@@ -40,11 +41,6 @@ else {
     window.webContents.on('will-navigate', (event, url) => {
       if (new URL(url).origin !== local.origin) { event.preventDefault(); external(url) }
     })
-    Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: '文件', submenu: [{ label: '打开数据目录', click: () => void shell.openPath(app.getPath('userData')) }, { type: 'separator' }, { role: 'quit', label: '退出' }] },
-      { label: '编辑', submenu: [{ role: 'undo', label: '撤销文本' }, { role: 'redo', label: '重做文本' }, { type: 'separator' }, { role: 'cut', label: '剪切' }, { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' }, { role: 'selectAll', label: '全选' }] },
-      { label: '视图', submenu: [{ role: 'togglefullscreen', label: '全屏' }] },
-    ]))
     window.once('ready-to-show', () => window.show())
     await window.loadURL(local.origin)
   }).catch(error => {

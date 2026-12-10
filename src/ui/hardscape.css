@@ -28,8 +28,8 @@
   cursor: pointer;
 }
 .hs-kind button { justify-content: center; font-weight: 700; }
-.hardscape-editor [data-kind="water"] { --hs-route: #16789c; }
-.hardscape-editor [data-kind="electric"] { --hs-route: #bd5136; }
+.hardscape-editor [data-kind="water"], .hs-3d-label[data-kind="water"] { --hs-route: #16789c; }
+.hardscape-editor [data-kind="electric"], .hs-3d-label[data-kind="electric"] { --hs-route: #bd5136; }
 .hs-kind button[aria-pressed="true"], .hs-list button[aria-pressed="true"] {
   border-color: var(--hs-route);
   background: color-mix(in srgb, var(--hs-route) 8%, #fff);
@@ -46,10 +46,27 @@
 .hs-list h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; font-size: 15px; }
 .hs-list h3 span, .hs-list small { color: #575a53; font-size: 12px; font-variant-numeric: tabular-nums; }
 .hs-list button[data-route-id] { width: 100%; margin-bottom: 4px; text-align: left; }
-.hs-list small { margin-left: auto; }
+.hs-list button[data-route-id] span { overflow-wrap: anywhere; }
+.hs-list small { margin-left: auto; white-space: nowrap; }
+.hs-annotation { margin: 12px 0 0; }
+.hs-annotation input { min-width: 0; width: 100%; }
+.hs-anchor { pointer-events: none; }
+.hardscape-workspace .plan-minimap {
+  grid-area: scene;
+  place-self: start end;
+  position: relative;
+  inset: auto;
+  z-index: 1;
+  width: clamp(90px, 13vw, 180px);
+  margin: clamp(8px, 1vw, 16px);
+}
+.hardscape-workspace .plan-minimap-img img { height: clamp(52px, 11dvh, 108px); object-fit: contain; }
+.hardscape-workspace .plan-minimap-img span { display: block; padding: 4px; border-top: 1px solid #ddd7ca; color: var(--ink); font-size: 12px; font-weight: 600; }
+.hs-3d-label { display: block; transform: translateY(-100%); white-space: nowrap; color: var(--hs-route); background: #fffefa; border: 1px solid; border-radius: 4px; padding: 3px 7px; font-size: 13px; font-weight: 700; }
 .hs-sheet { grid-area: scene; position: relative; min-width: 0; min-height: 0; padding: clamp(12px, 2.6vw, 40px); background: #f0f2ed; }
 .hs-sheet svg { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: manipulation; }
 .hs-sheet text { fill: #616b65; user-select: none; }
+.hs-sheet .hs-plan-label { fill: var(--hs-route); font-weight: 700; stroke: #fffefa; stroke-width: .28em; paint-order: stroke; pointer-events: none; }
 .hs-scale { position: absolute; right: 18px; bottom: 12px; color: #526156; pointer-events: none; font-size: 12px; }
 .hs-line { fill: none; stroke: var(--hs-route); stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
 [data-kind="electric"] > .hs-line { stroke-dasharray: 8 4; }

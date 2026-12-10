@@ -15,7 +15,8 @@ class WorkerConnectionError extends WorkerSetupError {}
 export function validateInput(kind, body) {
   if (!body || !['codex', 'wan'].includes(body.provider) || !IMAGE.test(body.image)) throw new Error('Invalid source image')
   if (kind === 'render') {
-    if (typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > (body.provider === 'wan' ? 4800 : 12000) || !['1:1','3:2','2:3'].includes(body.aspect)
+    const validAspect = ['1:1','3:2','2:3'].includes(body.aspect) || (body.provider === 'codex' && body.aspect === '2:1')
+    if (typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > (body.provider === 'wan' ? 4800 : 12000) || !validAspect
       || !Array.isArray(body.images) || body.images.length > 5 || body.images.some(image => !IMAGE.test(image))) throw new Error('Invalid render input')
     return { provider: body.provider, image: body.image, prompt: body.prompt, images: body.images, aspect: body.aspect }
   }

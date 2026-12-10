@@ -55,6 +55,72 @@ try {
   await page.$eval('.furniture-alignment',el=>el.scrollIntoView({block:'center'}))
   await mkdir('.local/furniture-alignment',{recursive:true})
   await page.screenshot({path:'.local/furniture-alignment/desktop.png'})
+  const stack = await page.evaluate(() => {
+    const s = () => window.__store.getState()
+    s().removeFurniture(s().furniture[0].id)
+    s().addFurniture('kenney:kitchen-cabinet',[1,0]); const cabinet = s().selectedId
+    s().addFurniture('kenney:kitchen-stove',[-1,0]); return { cabinet, stove: s().selectedId }
+  })
+  const stackButton = await page.waitForSelector('button::-p-text(放到家具上)')
+  await stackButton.click()
+  await page.waitForFunction(id => window.__three.get().scene.getObjectByName('furniture:'+id)?.getObjectByProperty('isMesh',true),{},stack.cabinet)
+  const screenCenter = id => page.evaluate(async id => {
+    const { scene, camera, gl } = window.__three.get()
+    const T = await import('/node_modules/three/build/three.module.js')
+    const center = new T.Box3().setFromObject(scene.getObjectByName('furniture:'+id).children[0]).getCenter(new T.Vector3()).project(camera)
+    const box = gl.domElement.getBoundingClientRect()
+    return [box.left+(center.x+1)*box.width/2,box.top+(1-center.y)*box.height/2]
+  },id)
+  await page.mouse.click(...await screenCenter(stack.cabinet))
+  const verifyStack = async () => page.waitForFunction(async () => {
+    const {furniture} = window.__store.getState(), stove = furniture.find(f => f.modelId === 'kenney:kitchen-stove')
+    if (!stove?.supportId) return false
+    const {scene} = window.__three.get()
+    const top = scene.getObjectByName('furniture:'+stove.id), base = scene.getObjectByName('furniture:'+stove.supportId)
+    if (!top || !base) return false
+    const T = await import('/node_modules/three/build/three.module.js')
+    scene.updateMatrixWorld(true)
+    const box = obj => new T.Box3().setFromObject(obj.children[0])
+    const a = box(top), b = box(base)
+    return Math.abs(a.min.y-b.max.y)<.005 && Math.abs(top.position.x-stove.position[0])<.001 && Math.abs(top.position.z-stove.position[1])<.001
+  })
+  await verifyStack()
+  await page.evaluate(({cabinet}) => {
+    const s = window.__store.getState()
+    s.moveFurniture(cabinet,0,1); s.setFurnitureDimensions(cabinet,[1,.91,1])
+  },stack)
+  await verifyStack()
+  await page.waitForFunction(id => {
+    const base = window.__three.get().scene.getObjectByName('furniture:'+id)
+    const top = window.__three.get().scene.getObjectByName('furniture:'+window.__store.getState().furniture.find(f=>f.supportId===id)?.id)
+    return base?.position.z === 1 && Math.abs(top?.parent.position.y - .91) < .001
+  },{},stack.cabinet)
+  const [x,z] = await screenCenter(stack.stove)
+  await page.mouse.move(x,z); await page.mouse.down()
+  await page.mouse.move(x+12,z,{steps:5}); await page.mouse.up()
+  const topState = async () => (await state()).find(f => f.id === stack.stove)
+  const dragged = await topState()
+  assert.ok(dragged.supportOffset?.some(v => Math.abs(v)>.001),'drag moves the stove on the cabinet')
+  assert.deepEqual((await state()).find(f=>f.id===stack.cabinet).position,[0,1])
+  await page.keyboard.press(dragged.supportOffset[0] > 0 ? 'ArrowLeft' : 'ArrowRight')
+  const adjusted = await topState()
+  assert.notDeepEqual(adjusted.position,dragged.position,'arrow nudge on worktop')
+  await verifyStack()
+  await page.evaluate(async () => {
+    const pkg = await import('/src/lib/projectPackage.ts')
+    await pkg.importCompleteProject(await pkg.exportCompleteProject())
+  })
+  await verifyStack()
+  const restored = (await state()).find(f=>f.modelId==='kenney:kitchen-stove')
+  assert.notEqual(restored.supportId,stack.cabinet,'import remaps the support reference')
+  assert.deepEqual(restored.position,adjusted.position)
+  assert.deepEqual(restored.supportOffset,adjusted.supportOffset)
+  await page.reload({waitUntil:'networkidle0'})
+  await verifyStack()
+  assert.deepEqual((await state()).find(f=>f.id===restored.id).position,adjusted.position)
+  await page.evaluate(id=>window.__store.getState().select(id),restored.id)
+  await page.click('button::-p-text(移回地面)')
+  assert.equal((await state()).find(f=>f.id===restored.id).supportId,undefined)
   assert.deepEqual(errors,[])
-  console.log('Alignment desktop UI: reference selection, edges, centering, undo/redo, deleted reference, full project and refresh passed; AI mocked.')
+  console.log('Furniture UI: alignment, cabinet picking, actual stove/cabinet contact, moving, resizing, project ID remapping, reload and detach passed.')
 } finally { await browser.close() }

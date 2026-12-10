@@ -69,6 +69,36 @@ function brickBumpMap() {
   return brickRelief
 }
 
+let oak: THREE.DataTexture | undefined
+function oakFloor() {
+  if (oak) return oak
+  // A 2.88 m square in world UVs, with staggered 1.44 × 0.18 m boards.
+  const size = 1024, pixels = new Uint8Array(size * size * 4)
+  for (let y = 0; y < size; y++) {
+    const row = Math.floor(y / 64), v = y % 64
+    for (let x = 0; x < size; x++) {
+      const offset = (x + row * 197) % size, u = offset % 512
+      const board = row * 2 + Math.floor(offset / 512)
+      const grain = v + 3 * Math.sin(u * .012 + board) + 1.5 * Math.sin(u * .025 + v * .13 + board)
+      const seam = u === 0 || v === 0
+      const tone = 236 + 9 * Math.sin(board * 7.3) + 5 * Math.sin(grain * .49 + board) + 4 * Math.sin(grain * 2.7 + board)
+      const i = (y * size + x) * 4
+      pixels.fill(seam ? 151 : Math.round(tone), i, i + 3)
+      pixels[i + 3] = 255
+    }
+  }
+  oak = new THREE.DataTexture(pixels, size, size)
+  oak.colorSpace = THREE.SRGBColorSpace
+  oak.wrapS = oak.wrapT = THREE.RepeatWrapping
+  oak.repeat.setScalar(1 / 2.88)
+  oak.generateMipmaps = true
+  oak.minFilter = THREE.LinearMipmapLinearFilter
+  oak.magFilter = THREE.LinearFilter
+  oak.anisotropy = 8
+  oak.needsUpdate = true
+  return oak
+}
+
 export function WallMaterial({ color, floor = false, ceiling = false, side = THREE.FrontSide, roomId, attach }: { color: string; floor?: boolean; ceiling?: boolean; side?: THREE.Side; roomId?: string; attach?: string }) {
   const walking = useWalkthroughLook()
   const field = ceiling ? 'ceilingTexture' : floor ? 'floorTexture' : 'wallTexture', colorField = floor ? 'floorColor' : 'wallColor'
@@ -82,8 +112,10 @@ export function WallMaterial({ color, floor = false, ceiling = false, side = THR
   const props = { attach, side, color: texture ? 'white' : ceiling ? color : finish?.[colorField] ?? color, map: texture }
   const key = texture?.uuid ?? 'solid'
   if (walking && preset !== 'brick') {
-    const roughness = preset === 'tile' ? .24 : floor ? .48 : .91
-    return <meshStandardMaterial key={key} {...props} roughness={roughness} />
+    const planks = floor && !ref && finish?.floorTexture !== null ? oakFloor() : null
+    const roughness = preset === 'tile' ? .24 : floor ? .39 : .91
+    return <meshStandardMaterial key={key} {...props} map={texture ?? planks} roughness={roughness}
+      bumpMap={planks} bumpScale={.002} />
   }
   if (preset === 'tile') return <meshPhongMaterial key={key} {...props} shininess={48} specular="#dddddd" />
   if (preset === 'paint') return <meshLambertMaterial key={key} {...props} />

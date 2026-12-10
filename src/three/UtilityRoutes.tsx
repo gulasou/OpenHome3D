@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef } from 'react'
+import { Fragment, useLayoutEffect, useRef } from 'react'
+import { Html } from '@react-three/drei'
 import { InstancedMesh, Object3D, Vector3 } from 'three'
 import { useDrawing } from '../state/hardscapeDrawing'
 import { useStore } from '../state/store'
-import type { UtilityRoute, UtilityRouteKind, UtilityRoutePoint } from '../state/utilityRoutes'
+import { routeLabelPoint, type UtilityRoute, type UtilityRouteKind, type UtilityRoutePoint } from '../state/utilityRoutes'
 
 const skipPicking = () => {}
 const up = new Vector3(0, 1, 0)
@@ -58,5 +59,10 @@ export default function UtilityRoutes({ levelId }: { levelId: string }) {
   const editingId = useDrawing(s => s?.editingId)
   const selectedId = useDrawing(s => s?.selectedId)
   return <>{routes.filter(r => r.levelId === levelId && r.id !== editingId).map(r =>
-    <RouteMesh key={r.id} name={`utility-route:${r.id}`} kind={r.kind} points={r.points} selected={r.id === selectedId} />)}</>
+    <Fragment key={r.id}>
+      <RouteMesh name={`utility-route:${r.id}`} kind={r.kind} points={r.points} selected={r.id === selectedId} />
+      {r.label && <Html center position={routePosition(routeLabelPoint(r.points), r.kind)} wrapperClass="hs-anchor" zIndexRange={[4, 1]}>
+        <span className="hs-3d-label" data-kind={r.kind}>{r.label}</span>
+      </Html>}
+    </Fragment>)}</>
 }

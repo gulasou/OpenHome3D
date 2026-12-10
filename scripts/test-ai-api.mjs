@@ -137,6 +137,15 @@ try {
     checks++
   }
 
+  configure()
+  const panorama = await request('render', { ...input, aspect: '2:1' })
+  assert.equal(panorama.ok, true)
+  assert.equal(panorama.aspect, '2:1')
+  assert.match(events().find(event => event.type === 'exec').args.at(-1), /2:1 equirectangular 360° × 180° panorama/)
+  assert.equal((await request('render', { ...input, provider: 'wan', aspect: '2:1' })).status, 400)
+  await assertClean()
+  checks++
+
   for (const mode of ['no-owned', 'failed', 'modern-paginated-failed']) {
     configure({ mode })
     const result = await request('render')

@@ -52,6 +52,8 @@ export interface FurnitureInstance {
   dimensions?: [number, number, number] // width, height, depth before uniform scale
   light?: { enabled: boolean; intensity: number; color: string }
   wallMount?: WallMount
+  supportId?: string
+  supportOffset?: [number, number] // host-local x/z as fractions of its width/depth, measured from the center
   id: string // nanoid-ish; layout-generated ids are room-prefixed ("r1:f3")
   roomId: string // RoomDef.id of the owning room ('' inside the layout engine)
   modelId: string // registry id, e.g. "builtin:sofa", "kenney:lounge-sofa", "upload:<uuid>"

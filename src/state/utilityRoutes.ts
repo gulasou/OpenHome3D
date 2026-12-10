@@ -1,13 +1,29 @@
 import type { HomeDef } from './home'
 
 export type UtilityRouteKind = 'water' | 'electric'
+export const ROUTE_LABEL_LIMIT = 32
 /** World X/Z in metres, optionally followed by height above this level's floor. */
 export type UtilityRoutePoint = [x: number, z: number, height?: number]
 export interface UtilityRoute {
   id: string
   kind: UtilityRouteKind
   levelId: string
+  label?: string
   points: UtilityRoutePoint[]
+}
+
+/** Anchor annotations on the longest run, including vertical risers. */
+export function routeLabelPoint(points: UtilityRoutePoint[]): UtilityRoutePoint {
+  let longest = 0, anchor = points[0]
+  for (let i = 1; i < points.length; i++) {
+    const [x, z, h = 0] = points[i], [px, pz, ph = 0] = points[i - 1]
+    const length = Math.hypot(x - px, z - pz, h - ph)
+    if (length > longest) {
+      longest = length
+      anchor = [(x + px) / 2, (z + pz) / 2, (h + ph) / 2]
+    }
+  }
+  return anchor
 }
 
 export function sameUtilityRoutePoint(a: UtilityRoutePoint, b: UtilityRoutePoint) {
@@ -38,6 +54,7 @@ export function validUtilityRoutes(value: unknown, home: HomeDef): value is Util
   for (const route of value) {
     if (!route || typeof route.id !== 'string' || !route.id.trim() || ids.has(route.id) ||
       (route.kind !== 'water' && route.kind !== 'electric') || !hasRouteLevel(home, route.levelId) ||
+      (route.label !== undefined && (typeof route.label !== 'string' || route.label.length > ROUTE_LABEL_LIMIT || /[\r\n]/.test(route.label))) ||
       !Array.isArray(route.points) || route.points.length < 2) return false
     ids.add(route.id)
     let previous: UtilityRoutePoint | undefined

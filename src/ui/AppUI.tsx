@@ -46,10 +46,8 @@ export default function AppUI() {
       </div>
       <div className={`ui-overlay${collapsed ? ' collapsed' : ''}${hardscape ? ' hardscape-workspace' : ''}`}>
         <TopBar />
-        {hardscape ? <HardscapeEditor view={hardscape} /> : <>
-          <StatusBar />
-          <PlanMinimap />
-        </>}
+        {hardscape ? <HardscapeEditor view={hardscape} /> : <StatusBar />}
+        <PlanMinimap hardscape={!!hardscape} />
       </div>
       <Toasts />
       <Modals />

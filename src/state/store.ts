@@ -37,6 +37,7 @@ import { architecturalFurnitureFits, canonicalArchitecturalHome, findArchitectur
 import { canWallMount, furnitureSize, furnitureOverlaps, mountPose, mountSurfaces, mountAt, resolveWallFurniture, roomPolygon } from '../gen/wallMount'
 import { architecturalFloorPieces, footprintPolygon, polygonArea, polygonContainsPolygon } from '../gen/architectureGeometry'
 import { useWallMountDraft } from './wallMountDraft'
+import { resolveFurnitureSupports, supportOffsetAt, withoutSupport } from '../gen/furnitureSupport'
 import { validateRoomFinishes, finishColors, isWallSurface, type WallSurface, type RoomFinishes, type RoomFinish } from './roomFinishes'
 import { WALL_T } from '../gen/walls'
 import { supportsLampLight, validLampLight } from '../models/lampLight'
@@ -90,7 +91,7 @@ export interface CompleteProjectState extends StructureSettings {
 export interface HGState extends StructureSettings {
   utilityRoutes: UtilityRoute[]
   addUtilityRoute: (kind: UtilityRouteKind, levelId: string, points: UtilityRoute['points']) => string | null
-  updateUtilityRoute: (id: string, points: UtilityRoute['points']) => boolean
+  updateUtilityRoute: (id: string, points: UtilityRoute['points'], label?: string) => boolean
   removeUtilityRoute: (id: string) => void
   designs: DesignVariant[]
   activeDesignId: string | null
@@ -169,6 +170,7 @@ export interface HGState extends StructureSettings {
   setMoveGrid: (n: number) => void
   setProjection: (p: Projection) => void
   addFurniture: (modelId: string, at?: [number, number], dimensions?: [number, number, number]) => boolean
+  placeOnFurniture: (id: string, supportId: string | null) => boolean
   removeFurniture: (id: string) => void
   duplicateFurniture: (id: string) => void
   mountFurniture: (id: string, mount: WallMount, copy?: boolean) => boolean
@@ -443,9 +445,9 @@ export const useStore = create<HGState>()(
         }
         if (patch.home || patch.furniture || patch.wallHeight !== undefined) {
           try {
-            const source = patch.furniture ?? before.furniture
+            const source = resolveFurnitureSupports(patch.furniture ?? before.furniture, nextHome)
             const furniture = resolveWallFurniture(nextHome, source, patch.wallHeight ?? before.wallHeight, [], before.furniture)
-            if (furniture !== source) patch = { ...patch, furniture }
+            if (furniture !== (patch.furniture ?? before.furniture)) patch = { ...patch, furniture }
           } catch (error) {
             rawSet({ structureNotice: error instanceof Error ? error.message : '壁挂家具位置无效' })
             return false
@@ -501,12 +503,18 @@ export const useStore = create<HGState>()(
           set({ utilityRoutes: [...s.utilityRoutes, { ...route, points: points.map(p => [...p]) }] })
           return route.id
         },
-        updateUtilityRoute: (id, points) => {
+        updateUtilityRoute: (id, points, label) => {
           const { home, utilityRoutes } = get()
           const current = utilityRoutes.find(route => route.id === id)
-          if (!current || !validUtilityRoutes([{ ...current, points }], home)) return false
-          if (current.points.length === points.length && points.every((p, i) => sameUtilityRoutePoint(p, current.points[i]))) return true
-          const updated: UtilityRoute = { ...current, points: points.map(p => [...p]) }
+          if (!current) return false
+          const updated: UtilityRoute = { ...current, points }
+          if (label !== undefined) {
+            if (label.trim()) updated.label = label.trim()
+            else delete updated.label
+          }
+          if (!validUtilityRoutes([updated], home)) return false
+          if (updated.label === current.label && current.points.length === points.length && points.every((p, i) => sameUtilityRoutePoint(p, current.points[i]))) return true
+          updated.points = points.map(p => [...p])
           return set({ utilityRoutes: utilityRoutes.map(route => route === current ? updated : route) })
         },
         removeUtilityRoute: (id) => {
@@ -988,7 +996,7 @@ export const useStore = create<HGState>()(
               home: s.home,
               // uploaded GLBs stay out of the project file (their blobs live in
               // IndexedDB and can't travel), so their instances are filtered out
-              furniture: s.furniture.filter((f) => !f.modelId.startsWith('upload:')),
+              furniture: resolveFurnitureSupports(s.furniture.filter((f) => !f.modelId.startsWith('upload:'))),
             },
             null,
             2,
@@ -1084,7 +1092,8 @@ export const useStore = create<HGState>()(
             if (next) home.openings.push(next)
           }
           const fallbackRoom = rooms[0]
-          const furniture: FurnitureInstance[] = []
+          let furniture: FurnitureInstance[] = []
+          const furnitureIds = new Map<string, string>()
           for (const f of Array.isArray(p.furniture) ? p.furniture : []) {
             const def = f && getModel(f.modelId)
             if (!def) { if (f?.wallMount !== undefined) return '壁挂模型不存在'; continue }
@@ -1119,6 +1128,8 @@ export const useStore = create<HGState>()(
               ...(typeof f.locked === 'boolean' ? { locked: f.locked } : {}),
               ...(f.light !== undefined ? { light: f.light } : {}),
               ...(f.wallMount !== undefined ? { wallMount: f.wallMount } : {}),
+              ...(f.supportId !== undefined ? { supportId: f.supportId } : {}),
+              ...(f.supportOffset !== undefined ? { supportOffset: f.supportOffset } : {}),
             }
             if (inst.light !== undefined && !validLampLight(inst.light)) return '灯光设置无效 Invalid lamp light'
             if (architecturalHome && inst.wallMount === undefined && !architecturalFurnitureFits(home, inst)) return '家具不在可用空间内 Furniture lies outside usable floor'
@@ -1129,12 +1140,21 @@ export const useStore = create<HGState>()(
               room.rect.w,
               room.rect.d,
             )
+            if (!furnitureIds.has(f.id)) furnitureIds.set(f.id, inst.id)
             furniture.push(inst)
           }
           if (p.wallHeight !== undefined && (!Number.isFinite(p.wallHeight) || p.wallHeight <= 0)) return '墙高无效 Invalid wall height'
           const wallHeight = p.wallHeight ?? get().wallHeight
           if (p.utilityRoutes !== undefined && !validUtilityRoutes(p.utilityRoutes, home)) return '水电线路数据无效 Invalid utility routes'
-          try { resolveWallFurniture(home, furniture, wallHeight) } catch (error) { return String(error) }
+          try {
+            for (const f of furniture) if (f.supportId !== undefined) {
+              const host = furnitureIds.get(f.supportId)
+              if (!host) return '叠放家具缺少对应台面'
+              f.supportId = host
+            }
+            furniture = resolveFurnitureSupports(furniture, home, true)
+            resolveWallFurniture(home, furniture, wallHeight)
+          } catch (error) { return String(error) }
           set({
             wallHeight,
             utilityRoutes: p.utilityRoutes ?? [],
@@ -1228,6 +1248,28 @@ export const useStore = create<HGState>()(
           return get().furniture.some((item) => item.id === inst.id)
         },
 
+        placeOnFurniture: (id, supportId) => {
+          const s = get(), item = s.furniture.find(f => f.id === id)
+          if (!item) return false
+          if ((item.supportId ?? null) === supportId) return true
+          let next: FurnitureInstance = { ...withoutSupport(item), source: 'manual' }
+          if (supportId === null) {
+            const room = roomById(s.home, item.roomId)
+            const spot = room && addPosition(s.home, room, next, s.furniture.filter(f => f !== item), s.wallHeight, true)
+            if (!spot) { rawSet({ structureNotice: '房间内没有足够的空地' }); return false }
+            next = { ...next, ...spot }
+          } else {
+            const host = s.furniture.find(f => f.id === supportId)
+            if (!host) return false
+            next = { ...next, supportId, position: [...host.position], rotationY: host.rotationY }
+          }
+          const furniture = s.furniture.map(f => f === item ? next : f.id === supportId ? { ...f, source: 'manual' as const } : f)
+          try { resolveFurnitureSupports(furniture, s.home, true) } catch (error) {
+            rawSet({ structureNotice: (error as Error).message }); return false
+          }
+          return set({ furniture, structureNotice: null })
+        },
+
         removeFurniture: (id) => {
           const s = get()
           if (!s.furniture.some((f) => f.id === id)) return
@@ -1245,7 +1287,7 @@ export const useStore = create<HGState>()(
           const room = roomById(s.home, src.roomId)
           if (!room) return
           const copy: FurnitureInstance = {
-            ...src,
+            ...withoutSupport(src),
             id: uid(),
             source: 'manual',
             params: { ...src.params },
@@ -1264,7 +1306,7 @@ export const useStore = create<HGState>()(
         mountFurniture: (id, mount, copy = false) => {
           const s = get(), item = s.furniture.find(f => f.id === id)
           if (!item) return false
-          const candidate = { ...item, ...(copy ? { id: uid() } : {}), wallMount: mount, source: 'manual' as const }
+          const candidate = { ...withoutSupport(item), ...(copy ? { id: uid() } : {}), wallMount: mount, source: 'manual' as const }
           const pose = mountPose(s.home, candidate, s.wallHeight)
           if (!pose) { rawSet({ structureNotice: '此处不能安装，请避开门窗、墙角或调整高度' }); return false }
           if (!copy && JSON.stringify(pose) === JSON.stringify(item)) return true
@@ -1313,6 +1355,14 @@ export const useStore = create<HGState>()(
           const item = s.furniture.find((f) => f.id === id)
           const room = item && roomById(s.home, item.roomId)
           if (!item || !room) return
+          if (item.supportId) {
+            const host = s.furniture.find(f => f.id === item.supportId)
+            if (!host || !Number.isFinite(x) || !Number.isFinite(z)) return
+            const supportOffset = supportOffsetAt(host, x, z)
+            if (supportOffset.every((v,i) => Math.abs(v - (item.supportOffset?.[i] ?? 0)) < 1e-9)) return
+            set({ furniture: s.furniture.map(f => f === item ? { ...f, supportOffset, source: 'manual' } : f) })
+            return
+          }
           if (item.wallMount) {
             const surface = mountSurfaces(s.home, item.roomId, s.wallHeight).find(surface => {
               const mounted = mountAt(surface, item, [room.rect.x + x, item.wallMount!.bottom, room.rect.z + z], true)
@@ -1329,7 +1379,7 @@ export const useStore = create<HGState>()(
         alignFurniture: (id, targetId, alignment) => {
           const s = get(), item = s.furniture.find(f => f.id === id)
           const room = item && roomById(s.home, item.roomId)
-          if (!item || !room || item.wallMount) return
+          if (!item || !room || item.wallMount || item.supportId) return
           const target = targetId === null ? undefined : s.furniture.find(f => f.id === targetId)
           if (targetId !== null && (!target || target.id === id || target.roomId !== item.roomId || target.wallMount)) return
           // Room centering uses its plan axes; irregular outlines still require a legal placement.
@@ -1367,6 +1417,7 @@ export const useStore = create<HGState>()(
           if (!item || item.wallMount || item.rotationY === rotationY) return
           set({
             furniture: s.furniture.map((f) => {
+              if (f.supportId === id) return { ...f, rotationY: f.rotationY + rotationY - item.rotationY }
               if (f.id !== id) return f
               const room = roomById(s.home, f.roomId)
               if (!room) return f
@@ -1492,8 +1543,8 @@ export const useStore = create<HGState>()(
           rawSet({
             ...history.flags(),
             uploads: s.uploads.filter((u) => u.id !== id),
-            designs: currentDesigns(s).map(d => ({ ...d, scene: { ...d.scene, furniture: d.scene.furniture.filter(f => f.modelId !== id) } })),
-            furniture: s.furniture.filter((f) => f.modelId !== id),
+            designs: currentDesigns(s).map(d => ({ ...d, scene: { ...d.scene, furniture: resolveFurnitureSupports(d.scene.furniture.filter(f => f.modelId !== id)) } })),
+            furniture: resolveFurnitureSupports(s.furniture.filter(f => f.modelId !== id)),
             selectedId: s.selectedId && removedIds.has(s.selectedId) ? null : s.selectedId,
           })
         },

@@ -129,6 +129,7 @@ function Wall({ wall, neighbors, openings, spaces, cutaway, windows, doorLeaves,
   wall: ArchitecturalWall; neighbors: ArchitecturalWall[]; openings: ArchitecturalOpening[]; spaces: ArchitecturalSpace[]
   cutaway: boolean; windows: boolean; doorLeaves: boolean; cutHeight: number
 }) {
+  const walking = useWalkthroughLook()
   const wallColor = useStore(s => s.wallColor)
   const group = useRef<THREE.Group>(null)
   const length = wallLength(wall)
@@ -166,6 +167,8 @@ function Wall({ wall, neighbors, openings, spaces, cutaway, windows, doorLeaves,
       ? <Railing key={i} {...rect} thickness={wall.thickness} />
       : polygonArea(polygons[i]) > 1e-9 && <PolygonSolid wall key={i} polygon={polygons[i]} bottom={rect.bottom} height={rect.top - rect.bottom} color={wallColor}
         finish={{ levelId: wall.levelId, wall: { start: wall.start, end: wall.end, thickness: wall.thickness } }} />)}
+    {walking && wall.kind === 'exterior' && validOpenings.filter(o => o.kind === 'window').map(o =>
+      <group key={`daylight-${o.id}`} position={[o.offset, 0, 0]} userData={{ daylight: { y: o.sill + o.height / 2, area: o.width * o.height } }} />)}
     {validOpenings.map(opening => <OpeningLeaf key={opening.id} opening={opening} thickness={wall.thickness} windows={windows} doorLeaves={doorLeaves} cutHeight={cutHeight} />)}
   </group>
 }
