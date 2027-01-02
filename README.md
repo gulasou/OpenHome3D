@@ -13,6 +13,62 @@
 
 ---
 
+## 二次开发总览与系统架构
+
+本仓库基于开源 3D 家居编辑器底座进行 **云端全栈、运营后台与 Windows 桌面化二次开发**，核心新增能力包括：
+
+- **Supabase / PostgreSQL 云端化**：跨端邮箱账号与验证恢复、云端工程保存、共享 3D 模型与贴图库（启用 `RLS` 行级安全与私有 Storage 路径鉴权），详见 [在线邮箱账号](docs/email-account.md) 与 [云端工程](docs/cloud-projects.md)。
+- **RBAC 独立运营后台（`ops.html`）**：基于 `home3d_ops` 独立 Schema 实现可组合权限（审核/工单/发布/审计）、3D 素材上下架审核、带私有截图附件的客服工单及全链路操作审计，详见 [运营后台说明](docs/operations.md)。
+- **异步 Remote AI 队列与执行端**：设计 `home3d_ai_jobs` 状态机队列与心跳租约，通过 Node.js `remote-ai-worker.mjs` 隔离托管密钥，集成 DeepSeek 户型门窗识别与阿里百炼万相渲染，详见 [远程 AI 文档](docs/remote-ai.md)。
+- **Electron 桌面安全改造与自动化测试**：`127.0.0.1` + 窗口专属会话隔离服务、`safeStorage` 凭证加密（离线 `scrypt` 兜底）；依托 **PGlite + Node test + Puppeteer** 构建覆盖 SQL 权限、AI 与桌面端的烟雾测试，详见 [Windows 使用说明](docs/windows-desktop.md)。
+
+```mermaid
+flowchart TB
+    subgraph Clients["多端客户端层"]
+        Web["Web 3D 编辑器 (React 19 / Three.js)"]
+        Desktop["Windows 桌面版 (Electron / safeStorage)"]
+        OpsUI["运营审核后台 (ops.html / RBAC)"]
+    end
+
+    subgraph Cloud["Supabase 云端数据与权限层"]
+        Auth["Supabase Auth (邮箱验证 / 会话续期)"]
+        PG["PostgreSQL (RLS 行级安全 / home3d_ops)"]
+        Storage["Private Storage (模型 / 贴图 / 工单截图)"]
+        Queue["AI 任务状态机队列 (home3d_ai_jobs / 租约)"]
+    end
+
+    subgraph Worker["远程 AI 执行层"]
+        AIWorker["Node.js 执行端 (remote-ai-worker.mjs)"]
+        DeepSeek["DeepSeek (户型门窗识别)"]
+        Wan["阿里百炼万相 (写实与风格渲染)"]
+    end
+
+    Web --> Auth
+    Web --> PG
+    Web --> Storage
+    Desktop --> Auth
+    Desktop --> PG
+    Desktop --> Storage
+    OpsUI --> PG
+    OpsUI --> Storage
+    Web --> Queue
+    Desktop --> Queue
+    Queue --> AIWorker
+    AIWorker --> Storage
+    AIWorker --> DeepSeek
+    AIWorker --> Wan
+```
+
+## 运行界面预览
+
+| 3D 室内编辑主界面 | AI 写实风格重绘对比 |
+| :---: | :---: |
+| ![Editable cartoon room in OpenHome3D](docs/screenshot-main.png) | ![Photorealistic AI repaint of the same room](docs/ai-repaint-photoreal.webp) |
+| **3D 模型与家具库** | **房间布局与家具交互** |
+| ![OpenHome3D model browser](docs/screenshot-browser.png) | ![OpenHome3D furniture selection](docs/screenshot-select.png) |
+
+---
+
 OpenHome3D is the open-source edition of **家居生成器 Cartoon (Home Generator Cartoon)**. Start from a studio, one-bedroom, or two-bedroom home; let the seeded layout engine furnish it; then edit rooms, openings, structure, and furniture in a cel-shaded 3D diorama.
 
 The [online demo](https://yuyou-dev.github.io/OpenHome3D/) runs entirely in the browser. Install the project locally to unlock the new Codex AI workflow.
